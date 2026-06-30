@@ -12,8 +12,18 @@ _Last updated during the Superpowers plan/execute pass._
 | **DrawbridgeIPC** (shared XPC types) | ✅ implemented | builds |
 | **Drawbridge.app** (menu-bar UI) | ✅ **built + signed + runs** | `scripts/build-app.sh` → ad-hoc-signed `build/Drawbridge.app` (daemon embedded); `codesign --verify` passes; app binary launches the SwiftUI runloop without crashing |
 
+**Both blocking layers are functionally verified end-to-end (live sockets, no root):**
+- DNS: a real UDP query for a whitelist domain → `NXDOMAIN` on the wire
+  (`DNSProxyIntegrationTests`).
+- SNI: a real TCP ClientHello with a whitelist SNI → the proxy drops + reports it
+  (`SNIProxyIntegrationTests`, original-dst injected).
+
+So the interception **decision logic works**. The only unproven layer is the pf
+`rdr` that *routes* the OS's traffic into these (working) proxies + the SNI
+`DIOCNATLOOK` original-dst recovery — both genuinely root-gated.
+
 Run it:
-- `swift test` → **63 tests pass**
+- `swift test` → **67 tests pass**
 - `swift build` → daemon + app link
 - `./scripts/build-app.sh` → produces a signed `build/Drawbridge.app`
 
