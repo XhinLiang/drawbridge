@@ -1,5 +1,6 @@
 import Foundation
 import DrawbridgeCore
+import DrawbridgeIPC
 
 /// Validates the connecting client before honoring any request.
 ///

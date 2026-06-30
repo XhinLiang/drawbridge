@@ -2,6 +2,7 @@ import Foundation
 
 /// Control surface exposed to the menu-bar app. Implemented by the daemon,
 /// consumed by the app over an NSXPCConnection to the daemon's Mach service.
+/// Lives in a shared library so both targets reference one definition.
 @objc public protocol DrawbridgeXPC {
     func getStatus(reply: @escaping (Data) -> Void)
     func getConfig(reply: @escaping (Data) -> Void)

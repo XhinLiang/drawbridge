@@ -1,6 +1,7 @@
 import Foundation
 import Darwin
 import DrawbridgeCore
+import DrawbridgeIPC
 
 /// Owns every component and the single source of truth for the current
 /// `(blocking, matcher)` state. Reconciles pf to a known-good state on launch,
