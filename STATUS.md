@@ -8,7 +8,7 @@ _Last updated during the Superpowers plan/execute pass._
 |---|---|---|
 | **DrawbridgeCore** (policy engine) | ✅ implemented | 56 unit tests green |
 | **DrawbridgeCore** (wire parsers + PolicyEngine) | ✅ implemented | (incl. in the 56) |
-| **DrawbridgeDaemon** (full daemon) | ✅ built + runs | links; **launches & runs its real logic up to the root-gated pf call** (non-root: `/dev/pf: Permission denied`, no crash); 7 daemon unit tests green (63 total) |
+| **DrawbridgeDaemon** (full daemon) | ✅ built + runs | links; **launches, binds both proxy sockets (`UDP :53535` DNS, `TCP :54443` SNI), runs its real logic up to the root-gated pf call** (non-root: `/dev/pf: Permission denied`, no crash); 7 daemon unit tests green |
 | **DrawbridgeIPC** (shared XPC types) | ✅ implemented | builds |
 | **Drawbridge.app** (menu-bar UI) | ✅ **built + signed + runs** | `scripts/build-app.sh` → ad-hoc-signed `build/Drawbridge.app` (daemon embedded); `codesign --verify` passes; app binary launches the SwiftUI runloop without crashing |
 
