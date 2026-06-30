@@ -22,22 +22,35 @@ links it, and `codesign` ad-hoc-signs the bundle. Xcode/Developer-ID is only
 needed to make `SMAppService` accept the daemon registration (ad-hoc signatures
 are rejected by SMAppService).
 
-## What needs YOUR machine (genuine hard walls — not buildable in a non-root sandbox)
+## What needs YOUR machine — now just `sudo` (no Developer ID required)
 
-1. **GO/NO-GO spike (root)** — `spike/README.md`. Validates that macOS pf can
-   redirect locally-originated TCP to a local listener and that `DIOCNATLOOK`
-   recovers the original destination. **Do this first** — it gates the whole pf
-   architecture and confirms the vendored ABI in `Sources/CPFShim/pf_shim.c`
-   (the CLT SDK lacks `net/pfvar.h`, so the struct/ioctl are reproduced by hand).
-2. **Daemon runtime (root)** — pf rules, transparent proxies, DIOCNATLOOK only
-   work as root. Confirmed locally: the daemon runs but hits `/dev/pf:
+The functional path for personal use needs **only your `sudo` password** — the
+daemon installs as a plain root LaunchDaemon, so no Developer ID / SMAppService.
+Run these in this session with the `!` prefix and I'll verify each result:
+
+```
+! sudo bash spike/run-spike.sh                          # 1. validate pf (GO?)
+  swift build -c release --product drawbridge-daemon    # 2. build (as you)
+! sudo bash scripts/install-daemon.sh                   # 3. install + load daemon
+  # 4. edit /Library/Application Support/Drawbridge/config.json: add a whitelist
+  #    suffix + an intranet probe IP:port, then:
+! sudo launchctl kickstart -k system/io.drawbridge.daemon
+  # 5. off-VPN, curl the whitelist domain → should fail fast; others → fine
+```
+
+Remaining hard requirements (all need root, which only you can grant here):
+
+1. **GO/NO-GO spike (root)** — `spike/run-spike.sh` (one command, self-cleaning).
+   Gates the architecture + confirms the vendored `DIOCNATLOOK` ABI. If NO-GO →
+   pivot to `NETransparentProxyProvider` (ADR 0001 Option B; that one *does* need
+   a Developer ID + entitlement).
+2. **Daemon runtime (root)** — confirmed locally it runs but hits `/dev/pf:
    Permission denied` without root.
-3. **`SMAppService` registration (Developer ID)** — the app builds + ad-hoc-signs
-   here, but SMAppService rejects ad-hoc signatures. Re-sign with a Developer ID
-   (swap `-s -` for your identity in `scripts/build-app.sh`) and move the app to
-   `/Applications` to register the daemon. See `app/BUILD.md`.
-4. **End-to-end acceptance** — on/off-intranet transitions, in-flight kill,
-   KeepAlive crash recovery (Plan 4, Task 7).
+3. **End-to-end acceptance** — on/off-intranet transitions, in-flight kill,
+   KeepAlive crash recovery.
+
+**`SMAppService` + Developer ID is now OPTIONAL** — only for a nicer install UX
+(`app/BUILD.md`); the LaunchDaemon path above replaces it for personal use.
 
 ## Known carried TODOs
 

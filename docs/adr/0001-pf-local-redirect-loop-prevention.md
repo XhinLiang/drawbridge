@@ -1,6 +1,7 @@
 # ADR 0001 — pf local-redirect loop-prevention (and the NE fallback)
 
-**Status:** Open — decision gated on the root spike (`spike/run-spike.sh`).
+**Status:** Option A **implemented** as the default pure-pf path; the A-vs-B
+choice remains gated on the root spike (`spike/run-spike.sh`).
 **Date:** 2026-07-01
 
 ## Context
