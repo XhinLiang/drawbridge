@@ -19,13 +19,13 @@
 📐 设计已定稿，见 [`docs/DESIGN.md`](docs/DESIGN.md)。
 📋 实现方案(分 4 个子计划)：Plan 1 已落地，见 [`docs/superpowers/plans/2026-06-30-drawbridge-core.md`](docs/superpowers/plans/2026-06-30-drawbridge-core.md)。
 
-子计划划分:
-1. **DrawbridgeCore — 策略引擎**(纯逻辑，全 TDD)← 已写完，待实现
-2. Wire 解析器(SNI / DNS 报文，纯逻辑)
-3. Root daemon(pf + 代理 + 探测 + XPC；**首个任务是 pf 本地重定向 go/no-go spike**)
-4. 菜单栏 App
+子计划划分(全部已写出并执行,详见 [`STATUS.md`](STATUS.md)):
+1. **DrawbridgeCore — 策略引擎**(纯逻辑)✅ 实现 + 56 测试绿
+2. **Wire 解析器**(SNI / DNS 报文 + PolicyEngine)✅ 实现(含在 56 内)
+3. **Root daemon**(pf + 代理 + 探测 + XPC)✅ 代码完成、`swift build` 通过;运行需 root,且 **pf 重定向 go/no-go spike 待你本机验证**([`spike/README.md`](spike/README.md))
+4. **菜单栏 App** ✅ 源码写完、对 macOS 13 SDK typecheck 通过;构建需 Xcode([`app/BUILD.md`](app/BUILD.md))
 
-尚未开始编码。
+`swift test` → **63 个测试通过**。本环境(仅 CLT、无 root、无 Xcode)能验证到此;其余需你本机,见 `STATUS.md`。
 
 ## 平台
 
