@@ -25,3 +25,23 @@ Terminal A prints:  ORIGINAL DST = 1.1.1.1:9443
 - NO-GO → stop. Either the rdr did not capture local traffic (architecture
         revision needed → NETransparentProxyProvider), or DIOCNATLOOK failed
         with ENOTTY (vendored struct size/layout mismatch → fix pf_shim.c).
+
+## Already validated (no root needed)
+
+The rendered ruleset PARSES under real `pfctl -n -f` (parse-only):
+
+    pfctl -n -f /tmp/drawbridge.rules   # 0 errors
+
+This already caught and fixed one real bug: macOS pf rejects a `user` clause on
+`rdr`/nat rules (only valid on filter rules), so `PFRuleRenderer` keeps
+`user != uid` on the `block` rules only.
+
+## Open spike deliverable: rdr loop-prevention
+
+Because `user` cannot scope rdr rules, the daemon's OWN forwarded traffic — the
+DNS proxy's query to upstream:53, and the SNI proxy's relay to realserver:443 —
+will itself match the rdr and loop back into the proxy. Determine the macOS-pf
+mechanism to exempt the daemon's relay/forward sockets (candidates: a `no rdr`
+rule keyed on a bound source, `route-to lo0`, or binding the relay so pf can
+exclude it). Encode the winning form back into `PFRuleRenderer` (single source
+of truth). This is the main thing to nail during the spike.

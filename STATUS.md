@@ -50,6 +50,11 @@ are rejected by SMAppService).
 - DNS ECH suppression: implemented as **qtype-agnostic NXDOMAIN** for whitelist
   names (supersedes DESIGN's "strip HTTPS/ECH records" — avoids DNS-compression
   hazards). See `docs/superpowers/plans/2026-07-01-drawbridge-parsers.md`.
+- **pf rule syntax validated** against real `pfctl -n -f` (parse-only, no root).
+  Caught + fixed: macOS pf rejects a `user` clause on `rdr` rules, so it's kept
+  only on the `block` rules. **Open (root spike):** since `user` can't scope
+  rdr, the daemon's own forwarded :53 / relayed :443 traffic could loop — the
+  exemption mechanism must be finalized during the spike (see `spike/README.md`).
 
 ## Plans
 
