@@ -12,6 +12,8 @@ import DrawbridgeCore
 /// validated by the Plan 3 spike; the policy itself is unit-tested in Core.
 final class DNSProxy {
     private let port: UInt16
+    private let relayPortLow: UInt16
+    private let relayPortHigh: UInt16
     private let stateProvider: () -> (blocking: Bool, matcher: DomainMatcher)
     private let onLearnedIPs: ([IPAddress]) -> Void
     private let queue = DispatchQueue(label: "io.drawbridge.dns", attributes: .concurrent)
@@ -19,9 +21,13 @@ final class DNSProxy {
     private var source: DispatchSourceRead?
 
     init(port: UInt16,
+         relayPortLow: UInt16,
+         relayPortHigh: UInt16,
          stateProvider: @escaping () -> (blocking: Bool, matcher: DomainMatcher),
          onLearnedIPs: @escaping ([IPAddress]) -> Void) {
         self.port = port
+        self.relayPortLow = relayPortLow
+        self.relayPortHigh = relayPortHigh
         self.stateProvider = stateProvider
         self.onLearnedIPs = onLearnedIPs
     }
@@ -77,6 +83,7 @@ final class DNSProxy {
         let us = socket(AF_INET, SOCK_DGRAM, 0)
         guard us >= 0 else { return }
         defer { close(us) }
+        RelaySocket.bindSourcePort(us, low: relayPortLow, high: relayPortHigh)  // exempt from rdr (ADR 0001)
         var dst = upstream
         _ = withUnsafePointer(to: &dst) { p in
             p.withMemoryRebound(to: sockaddr.self, capacity: 1) {

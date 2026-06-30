@@ -51,4 +51,12 @@ struct PFRendererTests {
             #expect(!line.contains("user"), "rdr rule must not contain a user clause: \(line)")
         }
     }
+
+    // Loop-prevention: the daemon's relay source-port range is exempted from rdr.
+    @Test func exemptsDaemonRelaySourcePorts() {
+        let out = PFRuleRenderer.renderAnchor(input(blocking: true))   // defaults 50000:50099
+        #expect(out.contains("no rdr proto udp from any port 50000:50099 to any port 53"))
+        #expect(out.contains("no rdr proto tcp from any port 50000:50099 to any port 53"))
+        #expect(out.contains("no rdr proto tcp from any port 50000:50099 to any port 443"))
+    }
 }

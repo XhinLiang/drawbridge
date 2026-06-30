@@ -8,6 +8,8 @@ import DrawbridgeCore
 final class SNIProxy {
     private let port: UInt16
     private let pfFD: Int32
+    private let relayPortLow: UInt16
+    private let relayPortHigh: UInt16
     private let stateProvider: () -> (blocking: Bool, matcher: DomainMatcher)
     private let isBlockedIP: (IPAddress) -> Bool
     private let onBlocked: (String) -> Void
@@ -17,11 +19,15 @@ final class SNIProxy {
     private let helloCap = 8192
 
     init(port: UInt16, pfFD: Int32,
+         relayPortLow: UInt16,
+         relayPortHigh: UInt16,
          stateProvider: @escaping () -> (blocking: Bool, matcher: DomainMatcher),
          isBlockedIP: @escaping (IPAddress) -> Bool,
          onBlocked: @escaping (String) -> Void) {
         self.port = port
         self.pfFD = pfFD
+        self.relayPortLow = relayPortLow
+        self.relayPortHigh = relayPortHigh
         self.stateProvider = stateProvider
         self.isBlockedIP = isBlockedIP
         self.onBlocked = onBlocked
@@ -129,6 +135,7 @@ final class SNIProxy {
         guard case .v4(let h) = ip else { return nil }   // v6 relay added with v6 DIOCNATLOOK
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
+        RelaySocket.bindSourcePort(fd, low: relayPortLow, high: relayPortHigh)  // exempt from rdr (ADR 0001)
         var a = sockaddr_in()
         a.sin_family = sa_family_t(AF_INET)
         a.sin_port = port.bigEndian

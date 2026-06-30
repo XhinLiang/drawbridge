@@ -14,6 +14,8 @@ final class DaemonController {
     private let dnsPort: UInt16
     private let sniPort: UInt16
     private let machServiceName: String
+    private let relayPortLow: UInt16 = 50000   // reserved relay source-port range (ADR 0001)
+    private let relayPortHigh: UInt16 = 50099
 
     private let lock = NSLock()
     private var config: DrawbridgeConfig
@@ -63,12 +65,14 @@ final class DaemonController {
         accumulator.start()
 
         let dnsProxy = DNSProxy(port: dnsPort,
+                                relayPortLow: relayPortLow, relayPortHigh: relayPortHigh,
                                 stateProvider: { [weak self] in self?.stateSnapshot() ?? (false, DomainMatcher(whitelist: [])) },
                                 onLearnedIPs: { [weak self] ips in self?.accum?.learn(ips) })
         dns = dnsProxy
         dnsProxy.start()
 
         let sniProxy = SNIProxy(port: sniPort, pfFD: pfFD,
+                                relayPortLow: relayPortLow, relayPortHigh: relayPortHigh,
                                 stateProvider: { [weak self] in self?.stateSnapshot() ?? (false, DomainMatcher(whitelist: [])) },
                                 isBlockedIP: { [weak self] ip in self?.accum?.contains(ip) ?? false },
                                 onBlocked: { [weak self] desc in self?.recordBlock(desc) })
@@ -103,7 +107,8 @@ final class DaemonController {
 
     private func renderInput(blocking: Bool) -> PFRenderInput {
         PFRenderInput(blocking: blocking, daemonUID: UInt32(getuid()),
-                      dnsProxyPort: dnsPort, sniProxyPort: sniPort, blockedTableName: tableName)
+                      dnsProxyPort: dnsPort, sniProxyPort: sniPort, blockedTableName: tableName,
+                      relayPortLow: relayPortLow, relayPortHigh: relayPortHigh)
     }
 
     private func reconcilePF() {
