@@ -8,6 +8,7 @@ let package = Package(
         .library(name: "DrawbridgeCore", targets: ["DrawbridgeCore"]),
         .library(name: "DrawbridgeIPC", targets: ["DrawbridgeIPC"]),
         .executable(name: "drawbridge-daemon", targets: ["DrawbridgeDaemon"]),
+        .executable(name: "DrawbridgeApp", targets: ["DrawbridgeApp"]),
     ],
     targets: [
         .target(name: "DrawbridgeCore"),
@@ -19,5 +20,11 @@ let package = Package(
             dependencies: ["DrawbridgeCore", "DrawbridgeIPC", "CPFShim"]
         ),
         .testTarget(name: "DrawbridgeDaemonTests", dependencies: ["DrawbridgeDaemon"]),
+        .executableTarget(
+            name: "DrawbridgeApp",
+            dependencies: ["DrawbridgeCore", "DrawbridgeIPC"],
+            path: "app/Drawbridge",
+            exclude: ["Info.plist", "Drawbridge.entitlements"]
+        ),
     ]
 )

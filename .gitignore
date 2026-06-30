@@ -5,3 +5,6 @@
 
 # compiled spike binary
 spike/redirect_spike
+
+# built app bundle
+build/

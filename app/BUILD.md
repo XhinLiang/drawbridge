@@ -1,10 +1,26 @@
-# Building Drawbridge.app (requires Xcode)
+# Building Drawbridge.app
 
-The menu-bar app can only be built with **full Xcode** (signing + app bundle +
-`SMAppService`). The CLI-only environment used to build the library and daemon
-cannot produce a signed `.app`. All app source lives in `app/Drawbridge/`.
+## Fast path: CLI build (no Xcode)
 
-## One-time Xcode project setup
+```
+./scripts/build-app.sh           # → build/Drawbridge.app (ad-hoc signed)
+```
+
+This compiles the SwiftUI app + daemon with the Swift CLI toolchain, assembles
+the `.app` (daemon embedded), and ad-hoc code-signs it. The app runs and manages
+the daemon at runtime — **except** `SMAppService` registration, which rejects
+ad-hoc signatures.
+
+To enable daemon registration: edit `scripts/build-app.sh` and replace `-s -`
+with your Developer ID identity (e.g. `-s "Developer ID Application: NAME (TEAMID)"`),
+re-run, and move `Drawbridge.app` to `/Applications`.
+
+## Alternative: Xcode project
+
+A `.xcodeproj` gives a nicer signing/notarization workflow. All app source lives
+in `app/Drawbridge/`.
+
+### One-time Xcode project setup
 
 1. **Create** a macOS App target named `Drawbridge` (SwiftUI lifecycle, macOS 13).
    Bundle id `io.drawbridge.app`. Set `Info.plist` and `Drawbridge.entitlements`
