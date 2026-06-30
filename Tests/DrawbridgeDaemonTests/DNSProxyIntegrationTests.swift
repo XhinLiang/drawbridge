@@ -61,4 +61,24 @@ struct DNSProxyIntegrationTests {
         #expect(r[2] & 0x80 == 0x80)              // QR=1 (response)
         #expect(r[3] & 0x0F == 0x03)              // RCODE = NXDOMAIN  ← the block
     }
+
+    @Test func blockingNXDOMAINsHTTPSRecordToo() throws {
+        // qtype-agnostic: an HTTPS/SVCB (type 65) query for a whitelist domain is
+        // also NXDOMAIN'd — this is how ECH key delivery is suppressed (ADR-aligned).
+        let port: UInt16 = 0xDB05   // 56069
+        let proxy = DNSProxy(
+            port: port, relayPortLow: 50000, relayPortHigh: 50099,
+            stateProvider: { (true, DomainMatcher(whitelist: ["corp.com"])) },
+            onLearnedIPs: { _ in }
+        )
+        proxy.start()
+        defer { proxy.stop() }
+        var reply: [UInt8]?
+        for attempt in 0..<3 {
+            reply = roundTrip(query(name: "corp.com", qtype: 65, id: 0x1234), port: port)
+            if reply != nil || attempt == 2 { break }
+        }
+        let r = try #require(reply, "no reply from DNS proxy")
+        #expect(r[3] & 0x0F == 0x03)              // RCODE = NXDOMAIN for the HTTPS query
+    }
 }

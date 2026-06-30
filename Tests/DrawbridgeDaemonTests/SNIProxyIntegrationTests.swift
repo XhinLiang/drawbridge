@@ -40,6 +40,58 @@ struct SNIProxyIntegrationTests {
         return fd
     }
 
+    /// One-shot TCP sink: accepts one connection, hands back the first bytes read.
+    private func startSink(port: UInt16, onReceive: @escaping ([UInt8]) -> Void) -> Int32 {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        var yes: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+        var a = sockaddr_in(); a.sin_family = sa_family_t(AF_INET); a.sin_port = port.bigEndian; a.sin_addr.s_addr = INADDR_ANY
+        _ = withUnsafePointer(to: &a) { p in p.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+        listen(fd, 1)
+        DispatchQueue.global().async {
+            let c = accept(fd, nil, nil)
+            if c >= 0 {
+                var buf = [UInt8](repeating: 0, count: 4096)
+                let n = recv(c, &buf, buf.count, 0)
+                onReceive(n > 0 ? Array(buf[0..<n]) : [])
+                close(c)
+            }
+        }
+        return fd
+    }
+
+    @Test func blockingRelaysNonWhitelistSNI() throws {
+        let sinkPort: UInt16 = 0xDB03   // 56067
+        let recvSem = DispatchSemaphore(value: 0)
+        final class Box { var bytes: [UInt8] = []; let lock = NSLock() }
+        let box = Box()
+        let sink = startSink(port: sinkPort) { b in box.lock.lock(); box.bytes = b; box.lock.unlock(); recvSem.signal() }
+        defer { close(sink) }
+
+        let proxyPort: UInt16 = 0xDB04   // 56068
+        let proxy = SNIProxy(
+            port: proxyPort, pfFD: -1, relayPortLow: 50000, relayPortHigh: 50099,
+            stateProvider: { (true, DomainMatcher(whitelist: ["corp.com"])) },
+            isBlockedIP: { _ in false },
+            onBlocked: { _ in },
+            resolveOriginalDst: { _, _ in (IPAddress("127.0.0.1")!, sinkPort) }  // upstream = our sink
+        )
+        proxy.start()
+        defer { proxy.stop() }
+
+        var client: Int32?
+        for attempt in 0..<3 {
+            client = connectAndSend(clientHello(sni: "example.org"), port: proxyPort)   // NOT whitelisted
+            if client != nil || attempt == 2 { break }
+        }
+        let c = try #require(client, "could not connect to SNI proxy")
+        defer { close(c) }
+
+        #expect(recvSem.wait(timeout: .now() + 2) == .success)   // upstream received the relayed bytes
+        box.lock.lock(); let got = box.bytes; box.lock.unlock()
+        #expect(got.first == 0x16)                               // relayed the actual TLS ClientHello
+    }
+
     @Test func blockingDropsWhitelistSNI() throws {
         let port: UInt16 = 0xDB02   // 56066
         let blockedSem = DispatchSemaphore(value: 0)
