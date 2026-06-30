@@ -13,6 +13,9 @@ final class SNIProxy {
     private let stateProvider: () -> (blocking: Bool, matcher: DomainMatcher)
     private let isBlockedIP: (IPAddress) -> Bool
     private let onBlocked: (String) -> Void
+    /// Original-destination resolver. Defaults to the pf `DIOCNATLOOK` path;
+    /// injectable so the drop/relay decision can be tested without root.
+    private let resolveOriginalDst: (Int32, sockaddr_storage) -> (IPAddress, UInt16)?
     private let queue = DispatchQueue(label: "io.drawbridge.sni", attributes: .concurrent)
     private var listenFD: Int32 = -1
     private var source: DispatchSourceRead?
@@ -23,7 +26,8 @@ final class SNIProxy {
          relayPortHigh: UInt16,
          stateProvider: @escaping () -> (blocking: Bool, matcher: DomainMatcher),
          isBlockedIP: @escaping (IPAddress) -> Bool,
-         onBlocked: @escaping (String) -> Void) {
+         onBlocked: @escaping (String) -> Void,
+         resolveOriginalDst: ((Int32, sockaddr_storage) -> (IPAddress, UInt16)?)? = nil) {
         self.port = port
         self.pfFD = pfFD
         self.relayPortLow = relayPortLow
@@ -31,6 +35,9 @@ final class SNIProxy {
         self.stateProvider = stateProvider
         self.isBlockedIP = isBlockedIP
         self.onBlocked = onBlocked
+        self.resolveOriginalDst = resolveOriginalDst ?? { fd, peer in
+            SNIProxy.pfRecoverOriginalDst(cfd: fd, peer: peer, pfFD: pfFD)
+        }
     }
 
     func start() {
@@ -68,7 +75,7 @@ final class SNIProxy {
     }
 
     private func handle(_ cfd: Int32, peer: sockaddr_storage) {
-        guard let (origIP, origPort) = recoverOriginalDst(cfd: cfd, peer: peer) else { close(cfd); return }
+        guard let (origIP, origPort) = resolveOriginalDst(cfd, peer) else { close(cfd); return }
 
         // Read ClientHello up to cap, classify.
         var hello = [UInt8]()
@@ -106,7 +113,7 @@ final class SNIProxy {
         }
     }
 
-    private func recoverOriginalDst(cfd: Int32, peer: sockaddr_storage) -> (IPAddress, UInt16)? {
+    static func pfRecoverOriginalDst(cfd: Int32, peer: sockaddr_storage, pfFD: Int32) -> (IPAddress, UInt16)? {
         guard pfFD >= 0 else { return nil }
         var local = sockaddr_storage()
         var llen = socklen_t(MemoryLayout<sockaddr_storage>.size)
