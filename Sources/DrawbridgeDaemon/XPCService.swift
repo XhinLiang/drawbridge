@@ -1,21 +1,31 @@
 import Foundation
+import Security
 import DrawbridgeCore
 import DrawbridgeIPC
 
-/// Validates the connecting client before honoring any request.
+/// Validates the connecting client's code-signing identity against
+/// `requirement` before honoring any request, so a random local process cannot
+/// command the root daemon.
 ///
-/// HARDENING REQUIRED: a production build must verify the peer's code-signing
-/// identity against `clientRequirement` using `SecCodeCopyGuestWithAttributes`
-/// with the connection's audit token (kSecGuestAttributeAudit). The permissive
-/// DEBUG path below exists only so the daemon links and runs in development.
+/// Uses the public `processIdentifier` + `SecCodeCopyGuestWithAttributes`
+/// (kSecGuestAttributePid). A PID is theoretically reusable between the check
+/// and use; auditing via the connection's audit token (kSecGuestAttributeAudit)
+/// closes that race and is the recommended next hardening step.
 enum CodeSigning {
     static func client(_ connection: NSXPCConnection, satisfies requirement: String) -> Bool {
-        #if DEBUG
-        return true
-        #else
-        // TODO(spike/app): implement SecCode audit-token verification.
-        return false
-        #endif
+        let pid = connection.processIdentifier
+        guard pid > 0 else { return false }
+
+        var code: SecCode?
+        let attrs = [kSecGuestAttributePid: NSNumber(value: pid)] as CFDictionary
+        guard SecCodeCopyGuestWithAttributes(nil, attrs, [], &code) == errSecSuccess,
+              let guestCode = code else { return false }
+
+        var req: SecRequirement?
+        guard SecRequirementCreateWithString(requirement as CFString, [], &req) == errSecSuccess,
+              let requirementRef = req else { return false }
+
+        return SecCodeCheckValidity(guestCode, [], requirementRef) == errSecSuccess
     }
 }
 
