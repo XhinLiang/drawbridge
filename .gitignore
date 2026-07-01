@@ -10,3 +10,5 @@ spike/redirect_spike
 build/
 
 spike/utun_spike
+
+spike/askpass.sh
