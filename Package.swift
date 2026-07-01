@@ -15,9 +15,10 @@ let package = Package(
         .testTarget(name: "DrawbridgeCoreTests", dependencies: ["DrawbridgeCore"]),
         .target(name: "DrawbridgeIPC"),
         .target(name: "CPFShim"),
+        .target(name: "CTunShim"),
         .executableTarget(
             name: "DrawbridgeDaemon",
-            dependencies: ["DrawbridgeCore", "DrawbridgeIPC", "CPFShim"]
+            dependencies: ["DrawbridgeCore", "DrawbridgeIPC", "CPFShim", "CTunShim"]
         ),
         .testTarget(name: "DrawbridgeDaemonTests", dependencies: ["DrawbridgeDaemon"]),
         .executableTarget(
