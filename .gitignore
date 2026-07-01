@@ -8,3 +8,5 @@ spike/redirect_spike
 
 # built app bundle
 build/
+
+spike/utun_spike
