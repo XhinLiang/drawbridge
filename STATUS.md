@@ -2,6 +2,25 @@
 
 _Last updated during the Superpowers plan/execute pass._
 
+## ✅ 2026-07-01 — FUNCTIONAL BLOCKING VERIFIED LIVE (IP-layer)
+
+The pf architecture failed (spike NO-GO: macOS pf can't redirect local traffic),
+so the interception pivoted to a **raw utun (TUN)** — root only, no
+NetworkExtension. **Verified end-to-end on the live system** (`finish-tun.sh` =
+PASS): a whitelisted domain's traffic is blocked while a control domain works.
+See `docs/acceptance-log.md` and ADR 0002.
+
+- **Interception primitive:** raw utun + routes + RST engine (`Netstack.rstResponseV4`).
+- **Scope now:** IP-layer blocking (accumulate whitelist IPs → route into utun →
+  RST). Catches direct-IP / cached-IP / DoH-resolved connections to those IPs.
+- **Optional enhancement:** SNI-precision (relay netstack) — not required for the
+  core goal; tracked in ADR 0002 / Plan 5 Task 1.
+
+The sections below predate the pf→TUN pivot; the pf-specific parts (PFController,
+PFRuleRenderer, CPFShim, pf spike) are retained in-repo but no longer wired.
+
+---
+
 ## What's done & verified here (Swift CLI, no Xcode/root)
 
 | Layer | State | Verification |

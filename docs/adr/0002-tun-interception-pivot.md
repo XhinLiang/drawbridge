@@ -1,6 +1,9 @@
 # ADR 0002 — Interception primitive: pivot from pf to TUN
 
-**Status:** Proposed — gated on the TUN spike (`spike/run-tun-spike.sh`).
+**Status:** **ACCEPTED + IMPLEMENTED + VERIFIED LIVE** (2026-07-01). TUN spike =
+GO; `scripts/finish-tun.sh` = PASS (whitelisted domain blocked, control reachable
+on the live system). See `docs/acceptance-log.md`. SNI-precision relay remains
+optional future work.
 **Date:** 2026-07-01
 **Supersedes:** the pf-rdr interception mechanism (ADR 0001, spike = NO-GO).
 
