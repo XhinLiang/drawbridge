@@ -67,6 +67,54 @@ public enum Netstack {
                             seq: seq, ack: tcp.seq &+ 1, flags: 0x12 /* SYN|ACK */)
     }
 
+    /// Build an IPv4 packet carrying a UDP datagram, with correct IP and UDP
+    /// checksums. Addresses are host-order UInt32 (as in IPAddress.v4).
+    public static func buildIPv4UDP(src: UInt32, dst: UInt32,
+                                    srcPort: UInt16, dstPort: UInt16,
+                                    payload: [UInt8]) -> [UInt8] {
+        let srcB = beBytes(src), dstB = beBytes(dst)
+        let udpLen = 8 + payload.count
+
+        var udp: [UInt8] = []
+        udp += [UInt8(srcPort >> 8), UInt8(srcPort & 0xff)]
+        udp += [UInt8(dstPort >> 8), UInt8(dstPort & 0xff)]
+        udp += [UInt8(udpLen >> 8), UInt8(udpLen & 0xff)]
+        udp += [0x00, 0x00]                       // checksum (filled below)
+        udp += payload
+
+        var pseudo = srcB + dstB + [0x00, 0x11]   // proto 17 = UDP
+        pseudo += [UInt8(udpLen >> 8), UInt8(udpLen & 0xff)]
+        let ck = internetChecksum(pseudo + udp)
+        // UDP checksum 0 means "none"; per spec transmit 0xFFFF instead of 0.
+        let ckOut: UInt16 = ck == 0 ? 0xFFFF : ck
+        udp[6] = UInt8(ckOut >> 8); udp[7] = UInt8(ckOut & 0xff)
+
+        let total = 20 + udp.count
+        var ip: [UInt8] = [0x45, 0x00, UInt8(total >> 8), UInt8(total & 0xff),
+                           0x00, 0x00, 0x40, 0x00, 0x40, 0x11, 0x00, 0x00]
+        ip += srcB + dstB
+        let ipCk = internetChecksum(ip)
+        ip[10] = UInt8(ipCk >> 8); ip[11] = UInt8(ipCk & 0xff)
+
+        return ip + udp
+    }
+
+    /// Full DNS verdict at the packet layer: given an inbound IPv4/UDP DNS query
+    /// packet, return the NXDOMAIN response packet (swapped endpoints) when the
+    /// query should be blocked, or nil when it should be forwarded normally.
+    public static func dnsBlockResponseV4(packet b: [UInt8], blocking: Bool, matcher: DomainMatcher) -> [UInt8]? {
+        guard blocking,
+              let ip = IPPacket(b), ip.version == .v4, ip.proto == IPPacket.protoUDP,
+              case .v4(let srcH) = ip.source, case .v4(let dstH) = ip.destination,
+              let udp = UDPDatagram(b, ip.payloadRange), udp.destPort == 53 else { return nil }
+        let query = Array(b[udp.payloadRange])
+        guard let q = DNSMessage.parseQuestion(query),
+              PolicyEngine.dnsVerdict(blocking: true, queryName: q.name, matcher: matcher) == .nxdomain,
+              let nx = DNSMessage.makeNXDOMAIN(forQuery: query) else { return nil }
+        // Response goes back dst→src, from port 53 to the client's source port.
+        return buildIPv4UDP(src: dstH, dst: srcH, srcPort: 53, dstPort: udp.sourcePort, payload: nx)
+    }
+
     private static func beBytes(_ v: UInt32) -> [UInt8] {
         [UInt8(v >> 24 & 0xff), UInt8(v >> 16 & 0xff), UInt8(v >> 8 & 0xff), UInt8(v & 0xff)]
     }
