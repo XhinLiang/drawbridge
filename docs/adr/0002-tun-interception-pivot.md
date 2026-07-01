@@ -1,5 +1,19 @@
 # ADR 0002 — Interception primitive: pivot from pf to TUN
 
+> **关联 MR**:
+> - 不适用
+
+## TL;DR
+
+- ADR 0001 proved pf `rdr` cannot capture locally-originated traffic on the
+  target Mac, so Drawbridge moved to raw utun/TUN.
+- The implemented path creates a root-owned utun, routes accumulated whitelist
+  prefixes into it, and returns packet-layer RST/NXDOMAIN responses.
+- This preserves the personal-use constraint: no NetworkExtension entitlement,
+  no Developer ID requirement for the plain LaunchDaemon install path.
+- The verified scope is IP-layer blocking; SNI-precision over TUN remains an
+  optional future enhancement.
+
 **Status:** **ACCEPTED + IMPLEMENTED + VERIFIED LIVE** (2026-07-01). TUN spike =
 GO; `scripts/finish-tun.sh` = PASS (whitelisted domain blocked, control reachable
 on the live system). See `docs/acceptance-log.md`. SNI-precision relay remains
@@ -10,9 +24,9 @@ optional future work.
 ## Context
 
 ADR 0001's spike proved empirically that macOS pf `rdr` does **not** capture
-locally-originated traffic (exit 4). The proxies' decision logic (DNS NXDOMAIN,
-SNI drop/relay) is implemented and unit-verified (69 tests), but pf cannot feed
-them the OS's traffic. We need a different interception primitive.
+locally-originated traffic (exit 4). The DNS/SNI proxy decision logic remains in
+the repository and is unit-covered, but pf cannot feed it the OS's traffic. We
+need a different interception primitive.
 
 On macOS, transparently intercepting **locally-originated** traffic is possible via:
 
@@ -33,26 +47,24 @@ root**, not the Apple signing/entitlement ceremony that NE requires.
 If the TUN spike is NO-GO (modern macOS blocking raw utun), fall back to
 `NETransparentProxyProvider` (accepting the Developer ID + entitlement cost).
 
-## Consequences / plan (if spike = GO)
+## Consequences / implementation
 
-- **New:** a `TunDevice` (utun fd), route management (send whitelist-relevant
-  traffic — or all traffic while off-intranet — into the utun), and a **userspace
-  netstack** that terminates TCP/UDP so we can read SNI / DNS. This is the
-  complexity pf was chosen to avoid; it is now unavoidable for local interception.
-  Netstack options: (a) minimal hand-rolled TCP/DNS termination for just :443/:53;
-  (b) integrate an existing C netstack (lwIP / hev-socks5-tunnel) and bridge to
-  our proxies; (c) a Go gVisor-netstack helper. Decide during the build spike.
-- **Reused as-is:** `DrawbridgeCore` (matcher, policy engine, DNS/SNI parsers,
-  IP accumulation, state machine, config) and the `DNSProxy` / `SNIProxy` policy
-  bodies — the netstack hands them terminated connections + original dst, exactly
-  what the injectable `resolveOriginalDst` seam already models.
-- **Dropped:** `PFController`, `PFRuleRenderer`, `CPFShim`, the pf spike, the
-  source-port loop-prevention (ADR 0001 Option A) — all pf-specific.
-- **DIOCNATLOOK** original-dst recovery is replaced by the netstack, which knows
-  each terminated connection's destination directly.
+- **Added:** `TunDevice`, `RouteController`, and `TunEngine`.
+- **Route model:** while off-intranet, accumulated whitelist-derived CIDRs are
+  routed into the utun. While on-intranet or paused, those routes are removed.
+- **Packet response model:** `TunEngine` reads routed IP packets and calls
+  `Netstack` to return IPv4 TCP RST for SYN packets. If routed DNS/UDP/53
+  queries match the whitelist, `Netstack` returns NXDOMAIN.
+- **Reused:** `DrawbridgeCore` remains the source of config validation, domain
+  matching, intranet state, parsing, and packet construction logic.
+- **No longer active:** `PFController`, `PFRuleRenderer`, `CPFShim`, pf
+  `DIOCNATLOOK`, and pf loop-prevention rules are not part of the active daemon
+  enforcement path.
 
-## Open (spike answers)
+## Current scope
 
-Does a raw utun capture locally-originated traffic on this macOS 15 machine
-(`spike/run-tun-spike.sh` → GO)? If yes, proceed to the netstack build plan
-(a new Plan doc). If no, revert to NE.
+The implemented and verified scope is IP-layer blocking. It catches direct-IP,
+cached-IP, and DoH-resolved connections once the destination IP is in the
+accumulated prefix set. It does not yet provide SNI-precision for shared-IP/CDN
+first-contact cases. That enhancement would require a relay-capable TUN
+netstack and should be handled as a separate design/implementation step.

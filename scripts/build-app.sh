@@ -4,8 +4,8 @@
 # Produces build/Drawbridge.app: the SwiftUI menu-bar app with the root daemon
 # embedded, ad-hoc code-signed. This is enough to run the app and have it manage
 # the daemon at runtime EXCEPT for SMAppService registration, which needs a real
-# Developer ID signature (ad-hoc is rejected by SMAppService), and the actual pf
-# interception, which needs root. See STATUS.md.
+# Developer ID signature (ad-hoc is rejected by SMAppService). The actual TUN
+# interception needs root. See STATUS.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

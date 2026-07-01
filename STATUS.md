@@ -1,107 +1,91 @@
 # Drawbridge — Build Status
 
-_Last updated during the Superpowers plan/execute pass._
+_Last updated after the pf→TUN documentation alignment pass._
 
-## ✅ 2026-07-01 — FUNCTIONAL BLOCKING VERIFIED LIVE (IP-layer)
+## 2026-07-01 — Current Implementation
 
-The pf architecture failed (spike NO-GO: macOS pf can't redirect local traffic),
-so the interception pivoted to a **raw utun (TUN)** — root only, no
-NetworkExtension. **Verified end-to-end on the live system** (`finish-tun.sh` =
-PASS): a whitelisted domain's traffic is blocked while a control domain works.
-See `docs/acceptance-log.md` and ADR 0002.
+The pf architecture failed (`spike/run-spike.sh` = NO-GO: macOS pf `rdr` cannot
+redirect locally-originated traffic). Drawbridge now uses a **raw utun/TUN**
+interceptor: root only, no NetworkExtension, no Developer ID requirement for the
+plain LaunchDaemon path.
 
-- **Interception primitive:** raw utun + routes + RST engine (`Netstack.rstResponseV4`).
-- **Scope now:** IP-layer blocking (accumulate whitelist IPs → route into utun →
-  RST). Catches direct-IP / cached-IP / DoH-resolved connections to those IPs.
-- **Optional enhancement:** SNI-precision (relay netstack) — not required for the
-  core goal; tracked in ADR 0002 / Plan 5 Task 1.
+Live verification passed via `scripts/finish-tun.sh`: traffic to a whitelisted
+domain's routed IP is blocked, while a control domain remains reachable. See
+`docs/acceptance-log.md`.
 
-The sections below predate the pf→TUN pivot; the pf-specific parts (PFController,
-PFRuleRenderer, CPFShim, pf spike) are retained in-repo but no longer wired.
+Current enforcement scope:
 
----
+- **Primitive:** raw utun + route management + packet responses.
+- **Main path:** accumulate whitelist-derived IP prefixes, route those prefixes
+  into the utun while off-intranet, and return TCP RST for SYN packets.
+- **DNS path:** if DNS packets for whitelist names are routed into the utun, the
+  packet netstack returns NXDOMAIN.
+- **Coverage:** catches direct-IP, cached-IP, and DoH-resolved connections once
+  the target IP is in the accumulated prefix set.
+- **Known limitation:** no SNI-precision relay is currently wired; shared-IP/CDN
+  cases and first contact with a new IP depend on IP accumulation.
 
-## What's done & verified here (Swift CLI, no Xcode/root)
+The legacy pf components (`PFController`, `PFRuleRenderer`, `CPFShim`,
+`DNSProxy`, `SNIProxy`, and the pf spike) remain in the repository as historical
+or test-covered code, but they are not the current interception path.
 
-| Layer | State | Verification |
+## What Is Implemented
+
+| Layer | State | Notes |
 |---|---|---|
-| **DrawbridgeCore** (policy engine) | ✅ implemented | 56 unit tests green |
-| **DrawbridgeCore** (wire parsers + PolicyEngine) | ✅ implemented | (incl. in the 56) |
-| **DrawbridgeDaemon** (full daemon) | ✅ built + runs | links; **launches, binds both proxy sockets (`UDP :53535` DNS, `TCP :54443` SNI), runs its real logic up to the root-gated pf call** (non-root: `/dev/pf: Permission denied`, no crash); 7 daemon unit tests green |
-| **DrawbridgeIPC** (shared XPC types) | ✅ implemented | builds |
-| **Drawbridge.app** (menu-bar UI) | ✅ **built + signed + runs** | `scripts/build-app.sh` → ad-hoc-signed `build/Drawbridge.app` (daemon embedded); `codesign --verify` passes; app binary launches the SwiftUI runloop without crashing |
+| `DrawbridgeCore` | Implemented | Config validation, domain matching, intranet state machine, DNS/SNI/IP/TCP/UDP parsing, packet builders |
+| `DrawbridgeDaemon` | Implemented | raw utun, routes, RST/NXDOMAIN packet engine, IP accumulation, intranet probing, XPC, pause/resume, captive portal flag |
+| `DrawbridgeIPC` | Implemented | Shared XPC types and client/server protocol |
+| `Drawbridge.app` | Implemented | Menu-bar UI, settings, block log, pause/resume, captive portal notification |
 
-**Both blocking layers are functionally verified end-to-end (live sockets, no root):**
-- DNS: a real UDP query for a whitelist domain → `NXDOMAIN` on the wire
-  (`DNSProxyIntegrationTests`).
-- SNI: a real TCP ClientHello with a whitelist SNI → the proxy drops + reports it
-  (`SNIProxyIntegrationTests`, original-dst injected).
-
-So the interception **decision logic works**. The only unproven layer is the pf
-`rdr` that *routes* the OS's traffic into these (working) proxies + the SNI
-`DIOCNATLOOK` original-dst recovery — both genuinely root-gated.
+## Verification Commands
 
 Run it:
-- `swift test` → **67 tests pass**
-- `swift build` → daemon + app link
-- `./scripts/build-app.sh` → produces a signed `build/Drawbridge.app`
 
-**Xcode is NOT required to build the app** — the CLT Swift toolchain compiles +
-links it, and `codesign` ad-hoc-signs the bundle. Xcode/Developer-ID is only
-needed to make `SMAppService` accept the daemon registration (ad-hoc signatures
-are rejected by SMAppService).
-
-## What needs YOUR machine — now just `sudo` (no Developer ID required)
-
-The functional path for personal use needs **only your `sudo` password** — the
-daemon installs as a plain root LaunchDaemon, so no Developer ID / SMAppService.
-Run these in this session with the `!` prefix and I'll verify each result:
-
-```
-! sudo bash spike/run-spike.sh                          # 1. validate pf (GO?)
-  swift build -c release --product drawbridge-daemon    # 2. build (as you)
-! sudo bash scripts/install-daemon.sh                   # 3. install + load daemon
-  # 4. edit /Library/Application Support/Drawbridge/config.json: add a whitelist
-  #    suffix + an intranet probe IP:port, then:
-! sudo launchctl kickstart -k system/io.drawbridge.daemon
-  # 5. off-VPN, curl the whitelist domain → should fail fast; others → fine
+```bash
+swift test
+swift build
+./scripts/build-app.sh
 ```
 
-Remaining hard requirements (all need root, which only you can grant here):
+Root-only live checks:
 
-1. **GO/NO-GO spike (root)** — `spike/run-spike.sh` (one command, self-cleaning).
-   Gates the architecture + confirms the vendored `DIOCNATLOOK` ABI. If NO-GO →
-   pivot to `NETransparentProxyProvider` (ADR 0001 Option B; that one *does* need
-   a Developer ID + entitlement).
-2. **Daemon runtime (root)** — confirmed locally it runs but hits `/dev/pf:
-   Permission denied` without root.
-3. **End-to-end acceptance** — on/off-intranet transitions, in-flight kill,
-   KeepAlive crash recovery.
+```bash
+sudo bash spike/run-tun-spike.sh
+sudo bash scripts/finish-tun.sh
+```
 
-**`SMAppService` + Developer ID is now OPTIONAL** — only for a nicer install UX
-(`app/BUILD.md`); the LaunchDaemon path above replaces it for personal use.
+The app does not require Xcode to build. The CLI build script produces an
+ad-hoc-signed `build/Drawbridge.app`. `SMAppService` registration still requires
+a real signature, but the personal-use LaunchDaemon path does not.
 
-## Known carried TODOs
+## Personal-Use Install
 
-- Daemon `CodeSigning.client(_:satisfies:)` is permissive in DEBUG — implement
-  `SecCode` audit-token verification before real use.
-- Daemon runs as root → `user != 0` pf clause excludes all root traffic (user
-  apps run non-root and are still intercepted); dedicated relay uid is optional
-  hardening.
-- IPv6 transparent relay in `SNIProxy` stubbed (pf still blocks v6 by IP).
-- DNS ECH suppression: implemented as **qtype-agnostic NXDOMAIN** for whitelist
-  names (supersedes DESIGN's "strip HTTPS/ECH records" — avoids DNS-compression
-  hazards). See `docs/superpowers/plans/2026-07-01-drawbridge-parsers.md`.
-- **pf rule syntax validated** against real `pfctl -n -f` (parse-only, no root).
-  Caught + fixed: macOS pf rejects a `user` clause on `rdr` rules, so it's kept
-  only on the `block` rules. **Open (root spike):** since `user` can't scope
-  rdr, the daemon's own forwarded :53 / relayed :443 traffic could loop — the
-  exemption mechanism must be finalized during the spike (see `spike/README.md`).
+```bash
+swift build -c release --product drawbridge-daemon
+sudo bash scripts/install-daemon.sh
+sudo launchctl kickstart -k system/io.drawbridge.daemon
+```
 
-## Plans
+Then edit:
 
-All four under `docs/superpowers/plans/`:
-1. `2026-06-30-drawbridge-core.md` — policy engine ✅ executed
-2. `2026-07-01-drawbridge-parsers.md` — wire parsers ✅ executed
-3. `2026-07-01-drawbridge-daemon.md` — daemon ✅ code-complete (spike/runtime pending root)
-4. `2026-07-01-drawbridge-app.md` — app ✅ sources written (build pending Xcode)
+```text
+/Library/Application Support/Drawbridge/config.json
+```
+
+Required config:
+
+- `whitelist`: domain suffixes to protect.
+- `probeEndpoints`: stable intranet-only `IP:port` endpoints.
+
+## Known TODOs
+
+- Implement production-grade `SecCode` audit-token verification in
+  `XPCService`; DEBUG remains permissive.
+- Reconcile `IPAccumulator` config updates fully. `applyNewConfig` currently
+  updates the controller's config and matcher, but the accumulator instance is
+  initialized with its original config.
+- Add SNI-precision over TUN if shared-IP/CDN first-contact coverage becomes
+  required. The current verified path is IP-layer blocking.
+- Extend packet responses beyond the current IPv4-focused RST/NXDOMAIN paths if
+  IPv6 enforcement is required.

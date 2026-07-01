@@ -4,8 +4,12 @@
 # No SMAppService, no Developer ID, no notarization — appropriate for personal
 # use ("自己用，不需要审核"). Run with:  sudo bash scripts/install-daemon.sh
 #
-# PREREQUISITE: run spike/run-spike.sh first (must print GO). The daemon will
-# load pf rules that redirect ALL :53/:443 on this machine while off-intranet.
+# PREREQUISITE: validate the current TUN path with:
+#   sudo bash spike/run-tun-spike.sh
+#   sudo bash scripts/finish-tun.sh
+#
+# The old pf spike is historical only; the current daemon enforces through raw
+# utun + routes + packet responses.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

@@ -7,9 +7,10 @@
 ```
 
 This compiles the SwiftUI app + daemon with the Swift CLI toolchain, assembles
-the `.app` (daemon embedded), and ad-hoc code-signs it. The app runs and manages
-the daemon at runtime — **except** `SMAppService` registration, which rejects
-ad-hoc signatures.
+the `.app` (daemon embedded), and ad-hoc code-signs it. The app can run and talk
+to an already-installed daemon over XPC. `SMAppService` registration rejects
+ad-hoc signatures, so the personal-use install path is the plain LaunchDaemon
+script in `scripts/install-daemon.sh`.
 
 To enable daemon registration: edit `scripts/build-app.sh` and replace `-s -`
 with your Developer ID identity (e.g. `-s "Developer ID Application: NAME (TEAMID)"`),
@@ -38,26 +39,38 @@ in `app/Drawbridge/`.
 
 ## Run
 
-1. Launch `Drawbridge.app`. Call `ServiceManager.register()` (wire it to a
-   first-run button or `applicationDidFinishLaunching`).
-2. Approve the daemon in **System Settings → General → Login Items**.
-3. Open Settings → 配置, set the whitelist suffixes + intranet probe `IP:port`s,
-   Save.
+For personal use:
 
-## Before trusting it: run the spike
+```bash
+swift build -c release --product drawbridge-daemon
+sudo bash scripts/install-daemon.sh
+./scripts/build-app.sh
+open build/Drawbridge.app
+```
 
-`SMAppService` + signing only gets the daemon running. Its pf interception is
-**not validated** until the GO/NO-GO spike passes — see `spike/README.md`
-(needs admin). Do that first.
+Then open Settings → 配置, set the whitelist suffixes + intranet probe
+`IP:port`s, and Save.
 
-## Known integration TODOs (carried from the plans)
+## Before trusting it: run the TUN acceptance
+
+The current implementation uses raw utun/TUN, not pf `rdr`. Validate the
+root-only interception path on the target machine:
+
+```bash
+sudo bash spike/run-tun-spike.sh
+sudo bash scripts/finish-tun.sh
+```
+
+The older `spike/run-spike.sh` pf check is retained only as the historical
+NO-GO that motivated the pivot.
+
+## Known integration TODOs
 
 - `CodeSigning.client(_:satisfies:)` in the daemon is permissive in DEBUG; before
   any real use, implement `SecCode` audit-token verification of the app's
   signature (see the comment in `Sources/DrawbridgeDaemon/XPCService.swift`).
-- The daemon runs as root, so `user != 0` in the pf rules excludes *all*
-  root-owned traffic from interception (not just the daemon's relays). The
-  user's own apps run non-root and are still intercepted. Tightening this
-  (dedicated relay uid) is optional hardening.
-- IPv6 transparent relay in `SNIProxy` is stubbed (`connectTCP` returns nil for
-  v6) pending the v6 DIOCNATLOOK path; pf still blocks v6 by IP via the table.
+- `SMAppService` remains optional. Use it only if you want a signed first-run
+  install UX instead of the `sudo` LaunchDaemon script.
+- The verified enforcement path is IP-layer blocking via accumulated prefixes.
+  SNI-precision over TUN is a future enhancement, not part of the current app
+  runtime.

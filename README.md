@@ -9,24 +9,26 @@
 ## 一句话架构
 
 一个 **root LaunchDaemon** + **菜单栏 App**,不碰 NetworkExtension:
-用 macOS 自带 **pf** 按 IP 封锁 + **本地 DNS 代理** + **本地 SNI 透明代理** 三层拦截，
-由「主动探测内网专属端点」驱动 在内网/不在内网 的状态切换。
+daemon 通过 macOS **raw utun/TUN** 创建虚拟网卡,把白名单域名解析得到的 IP 前缀路由进 TUN,再用用户态 packet netstack 回写 TCP RST / DNS NXDOMAIN,实现 off-VPN 快速阻断。
+
+状态切换由「主动探测内网专属端点」驱动:
+- 在内网:移除 Drawbridge 添加的路由,流量不进 TUN,等同未安装。
+- 不在内网:把已累积的白名单 IP 前缀路由进 TUN,命中的连接快速失败。
 
 设计优先级:**拦死不漏 ≫ 误伤 / 可用性**。
 
 ## 状态
 
-📐 设计已定稿，见 [`docs/DESIGN.md`](docs/DESIGN.md)。
-📋 实现方案(分 4 个子计划)：Plan 1 已落地，见 [`docs/superpowers/plans/2026-06-30-drawbridge-core.md`](docs/superpowers/plans/2026-06-30-drawbridge-core.md)。
+当前实现已从早期 pf 透明代理方案 pivot 到 TUN 方案。原因是 macOS pf `rdr` 不能捕获本机发起的连接,见 [`docs/adr/0001-pf-local-redirect-loop-prevention.md`](docs/adr/0001-pf-local-redirect-loop-prevention.md) 和 [`docs/adr/0002-tun-interception-pivot.md`](docs/adr/0002-tun-interception-pivot.md)。
 
-子计划划分(全部已写出并执行,详见 [`STATUS.md`](STATUS.md)):
-1. **DrawbridgeCore — 策略引擎**(纯逻辑)✅ 实现 + 56 测试绿
-2. **Wire 解析器**(SNI / DNS 报文 + PolicyEngine)✅ 实现(含在 56 内)
-3. **Root daemon**(pf + 代理 + 探测 + XPC)✅ 代码完成、`swift build` 通过;运行需 root,且 **pf 重定向 go/no-go spike 待你本机验证**([`spike/README.md`](spike/README.md))
-4. **菜单栏 App** ✅ 源码写完、对 macOS 13 SDK typecheck 通过;构建需 Xcode([`app/BUILD.md`](app/BUILD.md))
+已落地能力:
+- `DrawbridgeCore`:配置校验、域名后缀匹配、内网状态机、DNS/SNI/IP/TCP/UDP 解析、packet response 构造。
+- `drawbridge-daemon`:root LaunchDaemon、raw utun、路由管理、IP 累积、TCP RST/DNS NXDOMAIN 阻断、内网探测、XPC、captive portal 标记。
+- `Drawbridge.app`:菜单栏状态、配置编辑、拦截日志、暂停/恢复。
+- live acceptance:raw utun 捕获本机流量并阻断白名单 IP,control domain 正常访问,见 [`docs/acceptance-log.md`](docs/acceptance-log.md)。
 
-`swift test` → **63 个测试通过**。本环境(仅 CLT、无 root、无 Xcode)能验证到此;其余需你本机,见 `STATUS.md`。
+运行和验证入口见 [`STATUS.md`](STATUS.md)。
 
 ## 平台
 
-macOS（个人自用，无需 App Store / 无需 Apple 审核；但若走签名分发仍需 Developer ID）。
+macOS 13+。个人自用路径只需要 root/sudo,不需要 App Store、Apple 审核、NetworkExtension entitlement 或 Developer ID。若要用 `SMAppService` 做更好的安装体验,仍需要合适的代码签名。
