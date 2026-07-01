@@ -3,19 +3,15 @@ import Darwin
 import DrawbridgeCore
 import DrawbridgeIPC
 
-/// Owns every component and the single source of truth for the current
-/// `(blocking, matcher)` state. Reconciles pf to a known-good state on launch,
-/// applies pf on every intranet transition (killing in-flight connections when
-/// going off-intranet), and serves status/config to the XPC layer.
+/// Owns every component and the single source of truth for (blocking, matcher).
+///
+/// TUN model (after pf's NO-GO, ADR 0002): a persistent utun plus a route
+/// controller that pulls the accumulated whitelist prefixes into the utun while
+/// off-intranet; the TunEngine RSTs connections routed in (fast-fail). On
+/// intranet, all routes are removed so traffic is untouched.
 final class DaemonController {
     private let configURL: URL
-    private let anchorName: String
-    private let tableName: String
-    private let dnsPort: UInt16
-    private let sniPort: UInt16
     private let machServiceName: String
-    private let relayPortLow: UInt16 = 50000   // reserved relay source-port range (ADR 0001)
-    private let relayPortHigh: UInt16 = 50099
 
     private let lock = NSLock()
     private var config: DrawbridgeConfig
@@ -25,11 +21,10 @@ final class DaemonController {
     private var captivePortal = false
     private var recentBlocks: [String] = []
 
-    private var pfFD: Int32 = -1
-    private var pf: PFController
+    private var tun: TunDevice?
+    private var routes: RouteController?
+    private var engine: TunEngine?
     private var prober: IntranetProber?
-    private var dns: DNSProxy?
-    private var sni: SNIProxy?
     private var accum: IPAccumulator?
     private var xpc: XPCService?
     private var pauseWork: DispatchWorkItem?
@@ -39,51 +34,38 @@ final class DaemonController {
     init(configURL: URL, anchorName: String, tableName: String,
          dnsPort: UInt16, sniPort: UInt16, machServiceName: String) {
         self.configURL = configURL
-        self.anchorName = anchorName
-        self.tableName = tableName
-        self.dnsPort = dnsPort
-        self.sniPort = sniPort
         self.machServiceName = machServiceName
         let loaded = ConfigStore.load(configURL) ?? DrawbridgeConfig()
         self.config = loaded
         self.matcher = DomainMatcher(whitelist: loaded.whitelist)
-        self.pf = PFController(anchorName: anchorName, tableName: tableName)
     }
 
     // MARK: - lifecycle
 
     func start() {
-        pfFD = pf.openPF()
-
-        // Reconcile pf to the current (fail-closed) state before serving traffic.
-        reconcilePF()
-
-        let accumulator = IPAccumulator(config: config) { [weak self] cidrs in
-            self?.onTableChanged(cidrs)
+        // Persistent utun + engine (needs root). The engine only acts on packets
+        // that routes pull in, and only while blocking (stateProvider gates it).
+        if let device = TunDevice() {
+            tun = device
+            let rc = RouteController(utun: device.name)
+            rc.bringUp()
+            routes = rc
+            let eng = TunEngine(tun: device,
+                                stateProvider: { [weak self] in self?.stateSnapshot() ?? (false, DomainMatcher(whitelist: [])) },
+                                onBlocked: { [weak self] d in self?.recordBlock(d) })
+            eng.start()
+            engine = eng
+        } else {
+            FileHandle.standardError.write(Data("drawbridge: utun create failed (need root)\n".utf8))
         }
+
+        let accumulator = IPAccumulator(config: config) { [weak self] _ in self?.reconcileRoutes() }
         accum = accumulator
         accumulator.start()
 
-        let dnsProxy = DNSProxy(port: dnsPort,
-                                relayPortLow: relayPortLow, relayPortHigh: relayPortHigh,
-                                stateProvider: { [weak self] in self?.stateSnapshot() ?? (false, DomainMatcher(whitelist: [])) },
-                                onLearnedIPs: { [weak self] ips in self?.accum?.learn(ips) })
-        dns = dnsProxy
-        dnsProxy.start()
-
-        let sniProxy = SNIProxy(port: sniPort, pfFD: pfFD,
-                                relayPortLow: relayPortLow, relayPortHigh: relayPortHigh,
-                                stateProvider: { [weak self] in self?.stateSnapshot() ?? (false, DomainMatcher(whitelist: [])) },
-                                isBlockedIP: { [weak self] ip in self?.accum?.contains(ip) ?? false },
-                                onBlocked: { [weak self] desc in self?.recordBlock(desc) })
-        sni = sniProxy
-        sniProxy.start()
-
-        var sm = IntranetStateMachine(successThreshold: config.successThreshold)
-        _ = sm  // the prober owns its own copy
         let proberInstance = IntranetProber(config: config,
                                             stateMachine: IntranetStateMachine(successThreshold: config.successThreshold),
-                                            onTransition: { [weak self] newState in self?.onTransition(newState) })
+                                            onTransition: { [weak self] s in self?.onTransition(s) })
         prober = proberInstance
         proberInstance.start()
 
@@ -94,6 +76,7 @@ final class DaemonController {
         service.start()
 
         startCaptiveProbing()
+        reconcileRoutes()   // fail-closed default is off-intranet → route + block
     }
 
     // MARK: - state
@@ -105,53 +88,36 @@ final class DaemonController {
 
     private func computeBlockingLocked() -> Bool { !intranetOn && !paused }
 
-    private func renderInput(blocking: Bool) -> PFRenderInput {
-        PFRenderInput(blocking: blocking, daemonUID: UInt32(getuid()),
-                      dnsProxyPort: dnsPort, sniProxyPort: sniPort, blockedTableName: tableName,
-                      relayPortLow: relayPortLow, relayPortHigh: relayPortHigh)
-    }
-
-    private func reconcilePF() {
-        lock.lock()
-        let blocking = computeBlockingLocked()
-        let cidrs = accum?.currentCIDRs ?? []
-        lock.unlock()
-        pf.apply(renderInput(blocking: blocking))
-        pf.setTable(cidrs)
+    /// Off-intranet → route accumulated whitelist prefixes into the utun;
+    /// on-intranet/paused → remove all routes (traffic untouched).
+    /// Reads `accum` OUTSIDE the controller lock to avoid a lock↔queue deadlock.
+    private func reconcileRoutes() {
+        let cidrs = accum?.currentCIDRs.map { $0.description } ?? []
+        lock.lock(); let blocking = computeBlockingLocked(); lock.unlock()
+        routes?.route(blocking ? cidrs : [])
     }
 
     private func onTransition(_ newState: IntranetState) {
-        lock.lock()
-        intranetOn = (newState == .onIntranet)
-        let blocking = computeBlockingLocked()
-        let cidrs = accum?.currentCIDRs ?? []
-        lock.unlock()
-
-        pf.apply(renderInput(blocking: blocking))
-        if newState == .offIntranet {
-            pf.killStates(to: cidrs)   // kill in-flight connections to whitelist prefixes
-        }
-    }
-
-    private func onTableChanged(_ cidrs: [CIDR]) {
-        pf.setTable(cidrs)
+        lock.lock(); intranetOn = (newState == .onIntranet); lock.unlock()
+        reconcileRoutes()
     }
 
     private func recordBlock(_ desc: String) {
         lock.lock(); defer { lock.unlock() }
-        recentBlocks.insert("\(desc)", at: 0)
+        recentBlocks.insert(desc, at: 0)
         if recentBlocks.count > 100 { recentBlocks.removeLast() }
     }
 
     // MARK: - XPC-facing
 
     func status() -> DaemonStatus {
+        let count = accum?.currentCIDRs.count ?? 0     // outside lock (queue.sync)
         lock.lock(); defer { lock.unlock() }
         return DaemonStatus(onIntranet: intranetOn,
                             blocking: computeBlockingLocked(),
                             paused: paused,
                             captivePortal: captivePortal,
-                            blockedCIDRCount: accum?.currentCIDRs.count ?? 0,
+                            blockedCIDRCount: count,
                             recentBlocks: recentBlocks)
     }
 
@@ -167,12 +133,12 @@ final class DaemonController {
         lock.unlock()
         try? ConfigStore.save(cfg, to: configURL)
         accum?.refreshNow()
-        reconcilePF()
+        reconcileRoutes()
     }
 
     func pause(seconds: Int) {
         lock.lock(); paused = true; lock.unlock()
-        reconcilePF()
+        reconcileRoutes()
         let work = DispatchWorkItem { [weak self] in self?.resume() }
         pauseWork?.cancel()
         pauseWork = work
@@ -182,7 +148,7 @@ final class DaemonController {
     func resume() {
         pauseWork?.cancel(); pauseWork = nil
         lock.lock(); paused = false; lock.unlock()
-        reconcilePF()
+        reconcileRoutes()
     }
 
     func forceRefresh() { accum?.refreshNow() }
