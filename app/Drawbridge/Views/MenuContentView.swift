@@ -14,7 +14,7 @@ struct MenuContentView: View {
             Button("暂停 10 分钟") { Task { await model.pause(minutes: 10) } }
                 .disabled(model.status == nil)
         }
-        Button("编辑白名单 / 探测端点…") {
+        Button("编辑拦截列表 / 探测端点…") {
             SettingsWindowController.shared.show(model: model)
         }
         .keyboardShortcut(",")

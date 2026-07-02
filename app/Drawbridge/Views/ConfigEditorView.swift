@@ -15,7 +15,7 @@ struct ConfigEditorView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 16) {
-                field("白名单域名", hint: "每行一个域名后缀，例如 baidu.com",
+                field("需拦截域名 / 网段", hint: "每行一条：域名后缀（baidu.com）或 IP/网段（110.242.68.0/24）",
                       text: $whitelistText, height: 96)
                 field("内网探测端点", hint: "每行一个 IP:port，例如 10.0.0.1:80",
                       text: $probesText, height: 64)

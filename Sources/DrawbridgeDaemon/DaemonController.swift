@@ -38,7 +38,7 @@ final class DaemonController {
         let loaded = ConfigStore.load(configURL) ?? DrawbridgeConfig()
         daemonLog("daemon init config whitelist=\(loaded.whitelist) probes=\(loaded.probeEndpoints.map { "\($0.host):\($0.port)" })")
         self.config = loaded
-        self.matcher = DomainMatcher(whitelist: loaded.whitelist)
+        self.matcher = DomainMatcher(whitelist: loaded.domainEntries)
     }
 
     // MARK: - lifecycle
@@ -133,7 +133,7 @@ final class DaemonController {
         daemonLog("apply config whitelist=\(cfg.whitelist) probes=\(cfg.probeEndpoints.map { "\($0.host):\($0.port)" })")
         lock.lock()
         config = cfg
-        matcher = DomainMatcher(whitelist: cfg.whitelist)
+        matcher = DomainMatcher(whitelist: cfg.domainEntries)
         intranetOn = false
         lock.unlock()
         try? ConfigStore.save(cfg, to: configURL)

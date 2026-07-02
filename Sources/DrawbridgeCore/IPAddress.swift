@@ -60,6 +60,29 @@ public struct CIDR: Hashable, CustomStringConvertible {
         self.prefixLength = prefixLength
     }
 
+    /// Parse "a.b.c.d/len", "v6::/len", or a bare IP (host prefix: /32, /128).
+    /// Host bits beyond the prefix are masked off so routes are well-formed.
+    public init?(_ string: String) {
+        let parts = string.split(separator: "/", omittingEmptySubsequences: false)
+        guard let first = parts.first, let address = IPAddress(String(first)) else { return nil }
+        switch (parts.count, address) {
+        case (1, .v4):
+            self.init(address: address, prefixLength: 32)
+        case (1, .v6):
+            self.init(address: address, prefixLength: 128)
+        case (2, .v4(let host)):
+            guard let len = Int(parts[1]), (0...32).contains(len) else { return nil }
+            let mask: UInt32 = len == 0 ? 0 : ~UInt32(0) << (32 - len)
+            self.init(address: .v4(host & mask), prefixLength: len)
+        case (2, .v6(var bytes)):
+            guard let len = Int(parts[1]), (0...128).contains(len) else { return nil }
+            for bit in len..<128 { bytes[bit / 8] &= ~(1 << (7 - bit % 8)) }
+            self.init(address: .v6(bytes), prefixLength: len)
+        default:
+            return nil
+        }
+    }
+
     public var description: String { "\(address.presentation)/\(prefixLength)" }
 }
 
@@ -73,6 +96,12 @@ public struct AccumulatedIPSet: Equatable {
     @discardableResult
     public mutating func add(_ ip: IPAddress) -> Bool {
         cidrs.insert(ip.cidr()).inserted
+    }
+
+    /// Insert an explicit user-entered prefix. Returns true if newly added.
+    @discardableResult
+    public mutating func add(_ cidr: CIDR) -> Bool {
+        cidrs.insert(cidr).inserted
     }
 
     /// True if `ip`'s covering prefix is in the set.

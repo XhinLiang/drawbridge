@@ -45,7 +45,7 @@ public enum ConfigValidationError: Equatable, CustomStringConvertible {
 
     public var description: String {
         switch self {
-        case .invalidDomain(let d):   return "invalid whitelist domain: \(d)"
+        case .invalidDomain(let d):   return "invalid block entry (need domain or IP/CIDR): \(d)"
         case .invalidProbeHost(let h): return "probe host is not an IP literal: \(h)"
         case .invalidProbePort(let e): return "probe port must be 1-65535: \(e)"
         case .noProbeEndpoints:        return "at least one probe endpoint is required"
@@ -55,12 +55,20 @@ public enum ConfigValidationError: Equatable, CustomStringConvertible {
 }
 
 public extension DrawbridgeConfig {
+    /// Block-list entries that are static IP prefixes (bare IP or CIDR).
+    /// The JSON key stays `whitelist` for compatibility with deployed configs.
+    var staticCIDRs: [CIDR] { whitelist.compactMap { CIDR($0) } }
+
+    /// Block-list entries treated as domain suffixes.
+    var domainEntries: [String] { whitelist.filter { CIDR($0) == nil } }
+
     /// Returns all validation problems (empty array = valid).
     func validate() -> [ConfigValidationError] {
         var errors: [ConfigValidationError] = []
 
-        for domain in whitelist where !DrawbridgeConfig.isValidDomain(domain) {
-            errors.append(.invalidDomain(domain))
+        for entry in whitelist
+        where !DrawbridgeConfig.isValidDomain(entry) && CIDR(entry) == nil {
+            errors.append(.invalidDomain(entry))
         }
 
         if probeEndpoints.isEmpty {

@@ -1,21 +1,21 @@
 # Drawbridge
 
-> 白名单域名的「内网门禁」:这些域名**只能在内网/VPN 下访问**;不在内网时一律阻断,其余流量完全不碰。
+> 拦截名单(域名/IP 网段)的「内网门禁」:名单上的目标**只能在内网/VPN 下访问**;不在内网时一律阻断,其余流量完全不碰。
 
 吊桥隐喻:
 - **在内网** → 吊桥放下 → 通行(完全透明,等同没装本工具)
-- **不在内网** → 吊桥拉起 → 白名单域名阻断(快速失败)
+- **不在内网** → 吊桥拉起 → 名单上的域名/网段阻断(快速失败)
 
 典型用途:防止不在公司内网/VPN 时误访问内部系统的公网入口、或强制某些站点只允许在受控网络环境下访问。
 
 ## 一句话架构
 
 一个 **root LaunchDaemon** + **菜单栏 App**,不碰 NetworkExtension:
-daemon 通过 macOS **raw utun/TUN** 创建虚拟网卡,把白名单域名解析得到的 IP 前缀路由进 TUN,再用用户态 packet netstack 回写 TCP RST / DNS NXDOMAIN,实现 off-VPN 快速阻断。
+daemon 通过 macOS **raw utun/TUN** 创建虚拟网卡,把拦截名单中域名解析得到的 IP 前缀(以及直接填写的静态 IP 网段)路由进 TUN,再用用户态 packet netstack 回写 TCP RST / DNS NXDOMAIN,实现 off-VPN 快速阻断。
 
 状态切换由「主动探测内网专属端点」驱动:
 - 在内网:移除 Drawbridge 添加的路由,流量不进 TUN,等同未安装。
-- 不在内网:把已累积的白名单 IP 前缀路由进 TUN,命中的连接快速失败。
+- 不在内网:把已累积的拦截名单 IP 前缀路由进 TUN,命中的连接快速失败。
 
 设计优先级:**拦死不漏 ≫ 误伤 / 可用性**。
 
@@ -52,7 +52,7 @@ open build/Drawbridge.app
 
 - **状态行**:在内网/不在内网、已封网段数、captive portal 提示、暂停状态
 - **暂停 10 分钟 / 恢复拦截**:临时放行(如连酒店 Wi-Fi 登录页)
-- **编辑白名单 / 探测端点…(⌘,)**:打开设置窗口
+- **编辑拦截列表 / 探测端点…(⌘,)**:打开设置窗口
 - **退出 Drawbridge(⌘Q)**
 
 ### 4. 配置
@@ -60,12 +60,14 @@ open build/Drawbridge.app
 设置窗口(System Settings 风格)有两个页签:
 
 - **配置**:
-  - `白名单域名`:每行一个域名后缀(如 `internal.example.com`),这些域名只允许在内网访问
+  - `需拦截域名 / 网段`:每行一条,支持两种写法——
+    - 域名后缀,如 `internal.example.com`(域名解析出的 IP 前缀按 /24 累积)
+    - 静态 IP/网段,如 `110.242.68.0/24`;裸 IP(`1.2.3.4`)按 /32 精确拦截,不走 DNS
   - `内网探测端点`:每行一个 `IP:port`,必须是**只有内网可达**的稳定端点,用于判定当前是否在内网
   - 校验不通过会内联报错并禁用保存;保存(⌘S)后 daemon 立即热应用新配置
 - **拦截日志**:最近被 RST 掉的连接记录
 
-也可以直接编辑 `/Library/Application Support/Drawbridge/config.json`(daemon 重启后生效);App 内保存走 XPC,无需重启。
+也可以直接编辑 `/Library/Application Support/Drawbridge/config.json`(daemon 重启后生效);App 内保存走 XPC,无需重启。历史原因,JSON 里的拦截名单 key 仍叫 `whitelist`。
 
 ## 状态
 

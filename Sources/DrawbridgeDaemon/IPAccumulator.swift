@@ -53,9 +53,16 @@ final class IPAccumulator {
 
     private func refreshLocked() {
         var changed = false
-        for name in config.whitelist {
-            let ips = resolver(name)
-            daemonLog("ip-accumulator resolved \(name) -> \(ips.map { $0.presentation })")
+        for entry in config.whitelist {
+            if let cidr = CIDR(entry) {
+                if set.add(cidr) {
+                    daemonLog("ip-accumulator static \(entry) -> \(cidr.description)")
+                    changed = true
+                }
+                continue
+            }
+            let ips = resolver(entry)
+            daemonLog("ip-accumulator resolved \(entry) -> \(ips.map { $0.presentation })")
             for ip in ips where set.add(ip) { changed = true }
         }
         let cidrs = set.sortedCIDRs()
