@@ -20,20 +20,30 @@ final class SettingsWindowController {
             return window
         }
 
-        let content = TabView {
-            ConfigEditorView().environmentObject(model).tabItem { Text("配置") }
-            BlockLogView().environmentObject(model).tabItem { Text("拦截日志") }
-        }
-        .padding(12)
+        // System Settings look: toolbar-style tabs; the tab controller drives
+        // the window title and animates the window to fit each pane.
+        let tabs = NSTabViewController()
+        tabs.tabStyle = .toolbar
+        tabs.addTabViewItem(makeTab(label: "配置", symbol: "gearshape",
+                                    view: ConfigEditorView().environmentObject(model)))
+        tabs.addTabViewItem(makeTab(label: "拦截日志", symbol: "list.bullet.rectangle",
+                                    view: BlockLogView().environmentObject(model)))
 
-        let controller = NSHostingController(rootView: content)
-        let window = NSWindow(contentViewController: controller)
-        window.title = "Drawbridge"
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.setContentSize(NSSize(width: 520, height: 420))
+        let window = NSWindow(contentViewController: tabs)
+        window.styleMask = [.titled, .closable, .miniaturizable]
         window.center()
         window.isReleasedWhenClosed = false
         self.window = window
         return window
+    }
+
+    private func makeTab(label: String, symbol: String, view: some View) -> NSTabViewItem {
+        let hosting = NSHostingController(rootView: view)
+        // Propagated to the window title via the tab controller when selected.
+        hosting.title = label
+        let item = NSTabViewItem(viewController: hosting)
+        item.label = label
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        return item
     }
 }
