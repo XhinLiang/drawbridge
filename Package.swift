@@ -27,5 +27,6 @@ let package = Package(
             path: "app/Drawbridge",
             exclude: ["Info.plist", "Drawbridge.entitlements"]
         ),
+        .testTarget(name: "DrawbridgeAppTests"),
     ]
 )

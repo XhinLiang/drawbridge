@@ -21,8 +21,7 @@ struct MenuContentView: View {
             Button("暂停 10 分钟") { Task { await model.pause(minutes: 10) } }
             Button("恢复拦截") { Task { await model.resume() } }
             Button("编辑白名单 / 探测端点…") {
-                // macOS 13-compatible way to open the Settings scene (SettingsLink is macOS 14+).
-                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+                SettingsWindowController.shared.show(model: model)
             }
             Divider()
             Button("退出") { NSApplication.shared.terminate(nil) }

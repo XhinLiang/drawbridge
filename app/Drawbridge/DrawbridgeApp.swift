@@ -12,11 +12,5 @@ struct DrawbridgeApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Settings {
-            TabView {
-                ConfigEditorView().environmentObject(model).tabItem { Text("配置") }
-                BlockLogView().environmentObject(model).tabItem { Text("拦截日志") }
-            }
-        }
     }
 }
