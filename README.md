@@ -69,18 +69,6 @@ open build/Drawbridge.app
 
 也可以直接编辑 `/Library/Application Support/Drawbridge/config.json`(daemon 重启后生效);App 内保存走 XPC,无需重启。历史原因,JSON 里的拦截名单 key 仍叫 `whitelist`。
 
-## 状态
-
-当前实现已从早期 pf 透明代理方案 pivot 到 TUN 方案。原因是 macOS pf `rdr` 不能捕获本机发起的连接,见 [`docs/adr/0001-pf-local-redirect-loop-prevention.md`](docs/adr/0001-pf-local-redirect-loop-prevention.md) 和 [`docs/adr/0002-tun-interception-pivot.md`](docs/adr/0002-tun-interception-pivot.md)。
-
-已落地能力:
-- `DrawbridgeCore`:配置校验、域名后缀匹配、内网状态机、DNS/SNI/IP/TCP/UDP 解析、packet response 构造。
-- `drawbridge-daemon`:root LaunchDaemon、raw utun、路由管理、IP 累积、TCP RST/DNS NXDOMAIN 阻断、内网探测、XPC、captive portal 标记、配置热应用。
-- `Drawbridge.app`:原生菜单栏状态与操作、System Settings 风格配置窗口、拦截日志、暂停/恢复。
-- live acceptance:raw utun 捕获本机流量并阻断白名单 IP,control domain 正常访问,见 [`docs/acceptance-log.md`](docs/acceptance-log.md)。
-
-已知边界:未接 SNI 精度中继,共享 IP/CDN 场景与新 IP 首次访问依赖 IP 累积;IPv6 未做 RST/NXDOMAIN 回写。详见 [`STATUS.md`](STATUS.md)。
-
 ## 平台
 
 macOS 13+。个人自用路径只需要 root/sudo,不需要 App Store、Apple 审核、NetworkExtension entitlement 或 Developer ID。若要用 `SMAppService` 做更好的安装体验,仍需要合适的代码签名。
