@@ -35,7 +35,9 @@ final class IntranetProber {
         let reachable = IntranetProber.anyReachable(config.probeEndpoints,
                                                     timeoutMs: config.probeTimeoutMillis,
                                                     probe: IntranetProber.tcpReachable)
+        daemonLog("probe endpoints=\(config.probeEndpoints.map { "\($0.host):\($0.port)" }) reachable=\(reachable)")
         if let newState = stateMachine.record(anySucceeded: reachable) {
+            daemonLog("probe transition \(newState)")
             onTransition(newState)
         }
     }

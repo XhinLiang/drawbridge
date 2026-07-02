@@ -36,6 +36,7 @@ final class DaemonController {
         self.configURL = configURL
         self.machServiceName = machServiceName
         let loaded = ConfigStore.load(configURL) ?? DrawbridgeConfig()
+        daemonLog("daemon init config whitelist=\(loaded.whitelist) probes=\(loaded.probeEndpoints.map { "\($0.host):\($0.port)" })")
         self.config = loaded
         self.matcher = DomainMatcher(whitelist: loaded.whitelist)
     }
@@ -59,7 +60,7 @@ final class DaemonController {
             FileHandle.standardError.write(Data("drawbridge: utun create failed (need root)\n".utf8))
         }
 
-        let accumulator = IPAccumulator(config: config) { [weak self] _ in self?.reconcileRoutes() }
+        let accumulator = IPAccumulator(config: config) { [weak self] cidrs in self?.reconcileRoutes(cidrs) }
         accum = accumulator
         accumulator.start()
 
@@ -91,14 +92,16 @@ final class DaemonController {
     /// Off-intranet → route accumulated whitelist prefixes into the utun;
     /// on-intranet/paused → remove all routes (traffic untouched).
     /// Reads `accum` OUTSIDE the controller lock to avoid a lock↔queue deadlock.
-    private func reconcileRoutes() {
-        let cidrs = accum?.currentCIDRs.map { $0.description } ?? []
+    private func reconcileRoutes(_ knownCIDRs: [CIDR]? = nil) {
+        let cidrs = (knownCIDRs ?? accum?.currentCIDRs ?? []).map { $0.description }
         lock.lock(); let blocking = computeBlockingLocked(); lock.unlock()
+        daemonLog("reconcile blocking=\(blocking) cidrs=\(cidrs)")
         routes?.route(blocking ? cidrs : [])
     }
 
-    private func onTransition(_ newState: IntranetState) {
+    func onTransition(_ newState: IntranetState) {
         lock.lock(); intranetOn = (newState == .onIntranet); lock.unlock()
+        daemonLog("state transition intranetOn=\(newState == .onIntranet)")
         reconcileRoutes()
     }
 
@@ -127,12 +130,20 @@ final class DaemonController {
     }
 
     func applyNewConfig(_ cfg: DrawbridgeConfig) {
+        daemonLog("apply config whitelist=\(cfg.whitelist) probes=\(cfg.probeEndpoints.map { "\($0.host):\($0.port)" })")
         lock.lock()
         config = cfg
         matcher = DomainMatcher(whitelist: cfg.whitelist)
+        intranetOn = false
         lock.unlock()
         try? ConfigStore.save(cfg, to: configURL)
-        accum?.refreshNow()
+        accum?.updateConfig(cfg)
+        prober?.stop()
+        let proberInstance = IntranetProber(config: cfg,
+                                            stateMachine: IntranetStateMachine(successThreshold: cfg.successThreshold),
+                                            onTransition: { [weak self] s in self?.onTransition(s) })
+        prober = proberInstance
+        proberInstance.start()
         reconcileRoutes()
     }
 

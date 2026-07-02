@@ -6,17 +6,22 @@ import DrawbridgeCore
 /// the DNS proxy in real time and periodically re-resolves the whitelist.
 final class IPAccumulator {
     private var set = AccumulatedIPSet()
-    private let config: DrawbridgeConfig
+    private var config: DrawbridgeConfig
+    private let resolver: (String) -> [IPAddress]
     private let onTableChanged: ([CIDR]) -> Void
     private let queue = DispatchQueue(label: "io.drawbridge.accum")
     private var timer: DispatchSourceTimer?
 
-    init(config: DrawbridgeConfig, onTableChanged: @escaping ([CIDR]) -> Void) {
+    init(config: DrawbridgeConfig,
+         resolver: @escaping (String) -> [IPAddress] = IPAccumulator.resolve,
+         onTableChanged: @escaping ([CIDR]) -> Void) {
         self.config = config
+        self.resolver = resolver
         self.onTableChanged = onTableChanged
     }
 
     func start() {
+        daemonLog("ip-accumulator start whitelist=\(config.whitelist)")
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now(), repeating: .seconds(max(1, config.ipRefreshSeconds)))
         t.setEventHandler { [weak self] in self?.refreshLocked() }
@@ -37,12 +42,25 @@ final class IPAccumulator {
 
     func refreshNow() { queue.async { [weak self] in self?.refreshLocked() } }
 
+    func updateConfig(_ newConfig: DrawbridgeConfig) {
+        queue.sync {
+            daemonLog("ip-accumulator update whitelist=\(newConfig.whitelist)")
+            config = newConfig
+            set = AccumulatedIPSet()
+            refreshLocked()
+        }
+    }
+
     private func refreshLocked() {
         var changed = false
         for name in config.whitelist {
-            for ip in IPAccumulator.resolve(name) where set.add(ip) { changed = true }
+            let ips = resolver(name)
+            daemonLog("ip-accumulator resolved \(name) -> \(ips.map { $0.presentation })")
+            for ip in ips where set.add(ip) { changed = true }
         }
-        if changed { onTableChanged(set.sortedCIDRs()) }
+        let cidrs = set.sortedCIDRs()
+        daemonLog("ip-accumulator cidrs=\(cidrs.map { $0.description }) changed=\(changed)")
+        if changed { onTableChanged(cidrs) }
     }
 
     var currentCIDRs: [CIDR] { queue.sync { set.sortedCIDRs() } }
