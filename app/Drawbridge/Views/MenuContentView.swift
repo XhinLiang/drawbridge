@@ -1,32 +1,37 @@
 import SwiftUI
 
+/// Rendered as a native NSMenu (menuBarExtraStyle(.menu)): plain Text becomes
+/// a disabled/dimmed item, Buttons become menu items with hover highlight.
 struct MenuContentView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            let s = model.status
-            HStack {
-                Circle().fill(s?.onIntranet == true ? .green : .orange).frame(width: 8, height: 8)
-                Text(s?.onIntranet == true ? "在内网 — 放行" : "不在内网 — 拦截中").font(.headline)
-            }
-            if let s {
-                Text("已封网段: \(s.blockedCIDRCount)").font(.caption).foregroundStyle(.secondary)
-                if s.captivePortal { Label("疑似登录页网络", systemImage: "wifi.exclamationmark").foregroundStyle(.orange) }
-                if s.paused { Label("已暂停", systemImage: "pause.circle").foregroundStyle(.yellow) }
-            } else {
-                Text("守护进程未连接").font(.caption).foregroundStyle(.red)
-            }
-            Divider()
-            Button("暂停 10 分钟") { Task { await model.pause(minutes: 10) } }
+        statusSection
+        Divider()
+        if model.status?.paused == true {
             Button("恢复拦截") { Task { await model.resume() } }
-            Button("编辑白名单 / 探测端点…") {
-                SettingsWindowController.shared.show(model: model)
-            }
-            Divider()
-            Button("退出") { NSApplication.shared.terminate(nil) }
+        } else {
+            Button("暂停 10 分钟") { Task { await model.pause(minutes: 10) } }
+                .disabled(model.status == nil)
         }
-        .padding(12)
-        .frame(width: 260)
+        Button("编辑白名单 / 探测端点…") {
+            SettingsWindowController.shared.show(model: model)
+        }
+        .keyboardShortcut(",")
+        Divider()
+        Button("退出 Drawbridge") { NSApplication.shared.terminate(nil) }
+            .keyboardShortcut("q")
+    }
+
+    @ViewBuilder
+    private var statusSection: some View {
+        if let s = model.status {
+            Text(s.onIntranet ? "在内网 — 放行" : "不在内网 — 拦截中")
+            Text("已封网段: \(s.blockedCIDRCount)")
+            if s.captivePortal { Label("疑似登录页网络", systemImage: "wifi.exclamationmark") }
+            if s.paused { Label("已暂停", systemImage: "pause.circle") }
+        } else {
+            Text("守护进程未连接")
+        }
     }
 }

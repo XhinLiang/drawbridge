@@ -8,9 +8,7 @@ struct DrawbridgeApp: App {
         MenuBarExtra("Drawbridge", systemImage: model.status?.blocking == true ? "lock.fill" : "lock.open") {
             MenuContentView()
                 .environmentObject(model)
-                .task { model.startPolling(); Notifications.requestAuth() }
         }
-        .menuBarExtraStyle(.window)
-
+        .menuBarExtraStyle(.menu)
     }
 }

@@ -13,6 +13,14 @@ final class AppModel: ObservableObject {
     private var pollTask: Task<Void, Never>?
     private var lastCaptiveEpisode = false
 
+    /// Polling must start with the model: in .menu style the menu content view
+    /// is not instantiated until the menu first opens, so a .task there would
+    /// leave the menu bar icon stale until the first click.
+    init() {
+        startPolling()
+        Notifications.requestAuth()
+    }
+
     func startPolling() {
         pollTask?.cancel()
         pollTask = Task { [weak self] in

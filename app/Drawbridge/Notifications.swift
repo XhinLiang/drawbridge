@@ -3,6 +3,8 @@ import UserNotifications
 
 enum Notifications {
     static func requestAuth() {
+        // UNUserNotificationCenter traps outside a real .app bundle (bare `swift run`).
+        guard Bundle.main.bundleIdentifier != nil else { return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
