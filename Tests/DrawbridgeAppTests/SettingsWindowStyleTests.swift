@@ -12,9 +12,16 @@ struct SettingsWindowStyleTests {
         #expect(!controller.contains("TabView {"))
     }
 
-    @Test func configEditorUsesGroupedForm() throws {
+    @Test func configEditorUsesCompactHIGLayout() throws {
         let editor = try String(contentsOf: root.appendingPathComponent("app/Drawbridge/Views/ConfigEditorView.swift"))
-        #expect(editor.contains(".formStyle(.grouped)"))
+        // Grouped form spacing is too airy for a two-field pane; the action
+        // row must sit on the window background under a divider, not on a
+        // white material bar.
+        #expect(!editor.contains(".formStyle(.grouped)"))
+        #expect(!editor.contains(".background(.bar)"))
+        #expect(editor.contains("Divider()"))
+        // Editable text areas read as editable: white text background.
+        #expect(editor.contains("textBackgroundColor"))
         // Save feedback: daemon rejections must be surfaced, not swallowed.
         #expect(editor.contains("lastError"))
     }

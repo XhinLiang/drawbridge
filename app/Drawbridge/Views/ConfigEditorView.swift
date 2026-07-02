@@ -1,6 +1,10 @@
 import SwiftUI
 import DrawbridgeCore
 
+/// Compact HIG-metric form: 20pt window margins, 16pt between groups,
+/// 6pt label-to-control; editors are standard white text areas with a
+/// hairline border; the action row sits on the window background under
+/// a divider (no material bar).
 struct ConfigEditorView: View {
     @EnvironmentObject var model: AppModel
     @State private var whitelistText = ""
@@ -9,51 +13,49 @@ struct ConfigEditorView: View {
     @State private var showSaved = false
 
     var body: some View {
-        Form {
-            Section {
-                editor($whitelistText, height: 110)
-            } header: {
-                Text("白名单域名")
-            } footer: {
-                footnote("每行一个域名后缀，例如 baidu.com")
-            }
-            Section {
-                editor($probesText, height: 76)
-            } header: {
-                Text("内网探测端点")
-            } footer: {
-                footnote("每行一个 IP:port，例如 10.0.0.1:80")
-            }
-            if !errors.isEmpty {
-                Section {
-                    ForEach(errors, id: \.self) {
-                        Label($0, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
-                            .font(.callout)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 16) {
+                field("白名单域名", hint: "每行一个域名后缀，例如 baidu.com",
+                      text: $whitelistText, height: 96)
+                field("内网探测端点", hint: "每行一个 IP:port，例如 10.0.0.1:80",
+                      text: $probesText, height: 64)
+                if !errors.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(errors, id: \.self) {
+                            Label($0, systemImage: "exclamationmark.triangle.fill")
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
                     }
                 }
             }
+            .padding(20)
+            Divider()
+            saveBar
         }
-        .formStyle(.grouped)
-        .safeAreaInset(edge: .bottom) { saveBar }
-        .frame(width: 480, height: 440)
+        .frame(width: 480)
         .onAppear(perform: load)
         .onChange(of: whitelistText) { _ in revalidate() }
         .onChange(of: probesText) { _ in revalidate() }
     }
 
-    private func footnote(_ text: String) -> some View {
-        Text(text)
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func editor(_ text: Binding<String>, height: CGFloat) -> some View {
-        TextEditor(text: text)
-            .font(.system(.body, design: .monospaced))
-            .scrollContentBackground(.hidden)
-            .frame(height: height)
+    private func field(_ title: String, hint: String,
+                       text: Binding<String>, height: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.headline)
+            TextEditor(text: text)
+                .font(.system(.body, design: .monospaced))
+                .scrollContentBackground(.hidden)
+                .padding(6)
+                .frame(height: height)
+                .background(RoundedRectangle(cornerRadius: 6)
+                    .fill(Color(nsColor: .textBackgroundColor)))
+                .overlay(RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(Color(nsColor: .separatorColor)))
+            Text(hint)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
     }
 
     private var saveBar: some View {
@@ -61,11 +63,11 @@ struct ConfigEditorView: View {
             if let err = model.lastError {
                 Label(err, systemImage: "xmark.octagon.fill")
                     .foregroundStyle(.red)
-                    .font(.callout)
+                    .font(.footnote)
             } else if showSaved {
                 Label("已保存", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
-                    .font(.callout)
+                    .font(.footnote)
             }
             Spacer()
             Button("保存") { Task { await save() } }
@@ -75,7 +77,6 @@ struct ConfigEditorView: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
-        .background(.bar)
     }
 
     private func load() {

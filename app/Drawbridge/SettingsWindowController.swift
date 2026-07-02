@@ -31,6 +31,11 @@ final class SettingsWindowController {
 
         let window = NSWindow(contentViewController: tabs)
         window.styleMask = [.titled, .closable, .miniaturizable]
+        // The tab controller's default view is 500×500; size the window to the
+        // first pane's ideal size instead of letting content float centered.
+        if let first = tabs.tabViewItems.first?.viewController {
+            window.setContentSize(first.view.fittingSize)
+        }
         window.center()
         window.isReleasedWhenClosed = false
         self.window = window
@@ -41,6 +46,8 @@ final class SettingsWindowController {
         let hosting = NSHostingController(rootView: view)
         // Propagated to the window title via the tab controller when selected.
         hosting.title = label
+        // Window follows each pane's SwiftUI ideal size on tab switch.
+        hosting.sizingOptions = .preferredContentSize
         let item = NSTabViewItem(viewController: hosting)
         item.label = label
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
