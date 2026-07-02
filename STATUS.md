@@ -82,9 +82,6 @@ Required config:
 
 - Implement production-grade `SecCode` audit-token verification in
   `XPCService`; DEBUG remains permissive.
-- Reconcile `IPAccumulator` config updates fully. `applyNewConfig` currently
-  updates the controller's config and matcher, but the accumulator instance is
-  initialized with its original config.
 - Add SNI-precision over TUN if shared-IP/CDN first-contact coverage becomes
   required. The current verified path is IP-layer blocking.
 - Extend packet responses beyond the current IPv4-focused RST/NXDOMAIN paths if
