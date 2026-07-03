@@ -110,8 +110,6 @@ sudo bash scripts/finish-tun.sh     # live 端到端验收
 
 - [docs/DESIGN.md](docs/DESIGN.md) — 当前设计文档
 - [docs/adr/](docs/adr/) — 为什么放弃 pf `rdr` 转向 raw utun
-- [CLAUDE.md](CLAUDE.md) — AI coding agent 的上手指南
-- [REVIEW.md](REVIEW.md) — 代码评审关注点
 
 ## License
 
