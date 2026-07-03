@@ -16,6 +16,10 @@
 
 典型用途:防止不在公司内网/VPN 时误访问内部系统的公网入口、或强制某些站点只允许在受控网络环境下访问。
 
+<p align="center">
+  <img src="docs/assets/drawbridge-hero.png" alt="在内网时吊桥放下、流量正常通行;不在内网时吊桥拉起、连接被 TCP RST 拒绝" width="820">
+</p>
+
 ## 一句话架构
 
 一个 **root LaunchDaemon** + **菜单栏 App**,不碰 NetworkExtension:

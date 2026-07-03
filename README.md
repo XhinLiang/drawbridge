@@ -16,17 +16,11 @@ Typical use: stop yourself from accidentally hitting the public entrances of int
 
 ## How it works
 
-One **root LaunchDaemon** plus a **menu-bar app** — no NetworkExtension, no kernel extension, no App Store entitlements:
+<p align="center">
+  <img src="docs/assets/drawbridge-hero.png" alt="On intranet the drawbridge is lowered and packets flow into the castle; off intranet it is raised and packets bounce back with a TCP RST" width="820">
+</p>
 
-```mermaid
-graph TB
-    App["Drawbridge.app (menu bar)"] -->|XPC| Daemon["drawbridge-daemon (root)"]
-    Daemon --> Prober["IntranetProber<br/>(probes intranet-only IP:port)"]
-    Daemon --> Accumulator["IPAccumulator<br/>(resolves listed domains → CIDRs)"]
-    Accumulator --> Routes["RouteController"]
-    Routes --> Tun["raw utun"]
-    Tun --> Engine["TunEngine<br/>(TCP RST / DNS NXDOMAIN)"]
-```
+One **root LaunchDaemon** plus a **menu-bar app** — no NetworkExtension, no kernel extension, no App Store entitlements. The app is only a control plane, talking to the daemon over XPC; the daemon probes intranet-only endpoints, resolves listed domains into IP prefixes, and owns the interception.
 
 The daemon creates a virtual interface with macOS **raw utun/TUN**, routes *only the to-be-blocked* IP prefixes into it, and answers captured packets from a userspace netstack with TCP RST or DNS NXDOMAIN — so off-VPN connections fail fast instead of hanging. State is driven by actively probing intranet-only endpoints:
 
