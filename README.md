@@ -115,8 +115,6 @@ sudo bash scripts/finish-tun.sh     # live end-to-end acceptance
 
 - [docs/DESIGN.md](docs/DESIGN.md) — living design doc
 - [docs/adr/](docs/adr/) — why pf `rdr` was abandoned for raw utun
-- [CLAUDE.md](CLAUDE.md) — orientation for AI coding agents
-- [REVIEW.md](REVIEW.md) — what reviewers look for
 
 ## License
 
