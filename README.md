@@ -35,7 +35,21 @@ The daemon creates a virtual interface with macOS **raw utun/TUN**, routes *only
 
 Design priority: **fail-closed ≫ false positives / availability**.
 
-## Quick start
+## Install (one command)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/XhinLiang/drawbridge/main/scripts/install.sh | sudo bash
+```
+
+This downloads the latest universal (Apple Silicon + Intel) release, verifies its checksum, installs `Drawbridge.app` into `/Applications`, sets up the root blocking daemon, and opens the menu-bar app. Root is required because enforcement runs as a LaunchDaemon. Prefer to audit before piping to root? [`scripts/install.sh`](scripts/install.sh) is short and self-contained.
+
+Uninstall just as easily:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/XhinLiang/drawbridge/main/scripts/uninstall.sh | sudo bash
+```
+
+## Build from source
 
 ### 1. Build
 

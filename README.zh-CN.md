@@ -28,7 +28,21 @@ daemon 通过 macOS **raw utun/TUN** 创建虚拟网卡,把拦截名单中域名
 
 设计优先级:**拦死不漏 ≫ 误伤 / 可用性**。
 
-## 如何使用
+## 一键安装
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/XhinLiang/drawbridge/main/scripts/install.sh | sudo bash
+```
+
+自动下载最新的 universal(Apple Silicon + Intel)release、校验 checksum、把 `Drawbridge.app` 装进 `/Applications`、安装并启动 root 拦截 daemon、打开菜单栏 App。拦截逻辑跑在 LaunchDaemon 里,所以需要 root。担心 `curl | sudo bash`?[`scripts/install.sh`](scripts/install.sh) 很短,可以先审计再执行。
+
+一键卸载:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/XhinLiang/drawbridge/main/scripts/uninstall.sh | sudo bash
+```
+
+## 从源码构建
 
 ### 1. 构建
 

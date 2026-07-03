@@ -12,15 +12,36 @@ cd "$(dirname "$0")/.."
 APP="build/Drawbridge.app"
 CONF="${1:-release}"   # release | debug
 
-echo "==> swift build ($CONF)"
-swift build -c "$CONF" --product DrawbridgeApp
-swift build -c "$CONF" --product drawbridge-daemon
+# UNIVERSAL=1 builds arm64 + x86_64 fat binaries (used by the release
+# workflow so a single artifact runs on Apple Silicon and Intel Macs).
+# Done as two per-arch builds + lipo rather than `swift build --arch ... --arch ...`
+# because the latter needs full Xcode; per-triple builds keep the
+# CLI-toolchain-only promise.
+if [ "${UNIVERSAL:-0}" = "1" ]; then
+    for TRIPLE in arm64-apple-macosx x86_64-apple-macosx; do
+        echo "==> swift build ($CONF, $TRIPLE)"
+        swift build -c "$CONF" --triple "$TRIPLE" --product DrawbridgeApp
+        swift build -c "$CONF" --triple "$TRIPLE" --product drawbridge-daemon
+    done
+    BIN_DIR="build/universal"
+    mkdir -p "$BIN_DIR"
+    for B in DrawbridgeApp drawbridge-daemon; do
+        lipo -create ".build/arm64-apple-macosx/$CONF/$B" \
+                     ".build/x86_64-apple-macosx/$CONF/$B" \
+             -output "$BIN_DIR/$B"
+    done
+else
+    echo "==> swift build ($CONF)"
+    swift build -c "$CONF" --product DrawbridgeApp
+    swift build -c "$CONF" --product drawbridge-daemon
+    BIN_DIR=".build/$CONF"
+fi
 
 echo "==> assemble $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Library/LaunchDaemons" "$APP/Contents/Resources"
-cp ".build/$CONF/DrawbridgeApp"          "$APP/Contents/MacOS/DrawbridgeApp"
-cp ".build/$CONF/drawbridge-daemon"      "$APP/Contents/MacOS/drawbridge-daemon"
+cp "$BIN_DIR/DrawbridgeApp"              "$APP/Contents/MacOS/DrawbridgeApp"
+cp "$BIN_DIR/drawbridge-daemon"          "$APP/Contents/MacOS/drawbridge-daemon"
 cp app/Drawbridge/Info.plist             "$APP/Contents/Info.plist"
 cp Resources/io.drawbridge.daemon.plist  "$APP/Contents/Library/LaunchDaemons/io.drawbridge.daemon.plist"
 

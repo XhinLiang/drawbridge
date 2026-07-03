@@ -13,6 +13,7 @@ swift test --filter PolicyEngineTests/testX  # single test method
 
 swift build -c release --product drawbridge-daemon
 ./scripts/build-app.sh                       # → build/Drawbridge.app (ad-hoc signed, daemon embedded)
+UNIVERSAL=1 ./scripts/build-app.sh           # arm64+x86_64 fat bundle (per-triple builds + lipo; what CI/release ship)
 
 sudo bash scripts/install-daemon.sh          # install root LaunchDaemon
 sudo bash scripts/uninstall-daemon.sh

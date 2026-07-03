@@ -17,12 +17,22 @@ jobs:
       - name: Test
         run: swift test
 
-      - name: Build app bundle
-        run: ./scripts/build-app.sh
+      - name: Build app bundle (universal)
+        run: UNIVERSAL=1 ./scripts/build-app.sh
+
+      - name: Verify universal binaries
+        run: |
+          lipo -archs build/Drawbridge.app/Contents/MacOS/DrawbridgeApp | grep -q x86_64
+          lipo -archs build/Drawbridge.app/Contents/MacOS/drawbridge-daemon | grep -q x86_64
 
       - name: Package
         run: |
-          ditto -c -k --keepParent build/Drawbridge.app "Drawbridge-${GITHUB_REF_NAME}.zip"
+          # Stable-named assets so `releases/latest/download/Drawbridge.zip`
+          # (used by scripts/install.sh) always resolves; versioned copies for
+          # humans browsing the release page.
+          ditto -c -k --keepParent build/Drawbridge.app Drawbridge.zip
+          shasum -a 256 Drawbridge.zip > Drawbridge.zip.sha256
+          cp Drawbridge.zip "Drawbridge-${GITHUB_REF_NAME}.zip"
           shasum -a 256 "Drawbridge-${GITHUB_REF_NAME}.zip" > "Drawbridge-${GITHUB_REF_NAME}.zip.sha256"
 
       - name: Create GitHub Release
@@ -30,15 +40,19 @@ jobs:
         with:
           generate_release_notes: true
           body: |
-            Ad-hoc signed build — macOS Gatekeeper will warn on first launch.
-            Prefer building from source (`./scripts/build-app.sh`), or clear the
-            quarantine flag after unzipping:
+            Universal (Apple Silicon + Intel) ad-hoc signed build. Install with
+            one command:
 
             ```bash
-            xattr -dr com.apple.quarantine Drawbridge.app
+            curl -fsSL https://raw.githubusercontent.com/XhinLiang/drawbridge/main/scripts/install.sh | sudo bash
             ```
 
-            The blocking daemon still needs a root install: see the README.
+            Installing manually instead? The build is ad-hoc signed, so clear
+            the quarantine flag after unzipping (`xattr -dr
+            com.apple.quarantine Drawbridge.app`) and install the daemon per
+            the README.
           files: |
+            Drawbridge.zip
+            Drawbridge.zip.sha256
             Drawbridge-*.zip
             Drawbridge-*.zip.sha256
