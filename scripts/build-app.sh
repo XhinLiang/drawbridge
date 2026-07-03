@@ -5,7 +5,7 @@
 # embedded, ad-hoc code-signed. This is enough to run the app and have it manage
 # the daemon at runtime EXCEPT for SMAppService registration, which needs a real
 # Developer ID signature (ad-hoc is rejected by SMAppService). The actual TUN
-# interception needs root. See STATUS.md.
+# interception needs root. See README.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

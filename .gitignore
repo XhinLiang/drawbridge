@@ -1,14 +1,22 @@
+# Swift / SwiftPM
 .build/
-.DS_Store
-*.xcodeproj
 .swiftpm/
+*.xcodeproj
+DerivedData/
+Package.resolved
 
-# compiled spike binary
-spike/redirect_spike
-
-# built app bundle
+# Build output
 build/
 
+# Spike binaries & local helpers
+spike/redirect_spike
 spike/utun_spike
-
 spike/askpass.sh
+
+# macOS
+.DS_Store
+
+# Editors / tools
+.idea/
+.vscode/
+.claude/settings.local.json

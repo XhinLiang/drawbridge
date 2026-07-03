@@ -1,38 +1,54 @@
-# Drawbridge
+# Drawbridge 🌉
 
-> 拦截名单(域名/IP 网段)的「内网门禁」:名单上的目标**只能在内网/VPN 下访问**;不在内网时一律阻断,其余流量完全不碰。
+[![CI](https://github.com/XhinLiang/drawbridge/actions/workflows/ci.yml/badge.svg)](https://github.com/XhinLiang/drawbridge/actions/workflows/ci.yml)
+[![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-blue)](#requirements)
+[![Swift](https://img.shields.io/badge/swift-5.9-orange)](Package.swift)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-吊桥隐喻:
-- **在内网** → 吊桥放下 → 通行(完全透明,等同没装本工具)
-- **不在内网** → 吊桥拉起 → 名单上的域名/网段阻断(快速失败)
+**English** | [简体中文](README.zh-CN.md)
 
-典型用途:防止不在公司内网/VPN 时误访问内部系统的公网入口、或强制某些站点只允许在受控网络环境下访问。
+An *intranet drawbridge* for macOS: domains and IP ranges on your block list are reachable **only while you're on the intranet/VPN**. Step off the trusted network and they fail fast; everything else is never touched.
 
-## 一句话架构
+- **On the intranet** → drawbridge down → traffic flows (fully transparent, as if the tool weren't installed)
+- **Off the intranet** → drawbridge up → listed domains/CIDRs are blocked immediately
 
-一个 **root LaunchDaemon** + **菜单栏 App**,不碰 NetworkExtension:
-daemon 通过 macOS **raw utun/TUN** 创建虚拟网卡,把拦截名单中域名解析得到的 IP 前缀(以及直接填写的静态 IP 网段)路由进 TUN,再用用户态 packet netstack 回写 TCP RST / DNS NXDOMAIN,实现 off-VPN 快速阻断。
+Typical use: stop yourself from accidentally hitting the public entrances of internal systems while off VPN, or enforce that certain sites are only used from a controlled network.
 
-状态切换由「主动探测内网专属端点」驱动:
-- 在内网:移除 Drawbridge 添加的路由,流量不进 TUN,等同未安装。
-- 不在内网:把已累积的拦截名单 IP 前缀路由进 TUN,命中的连接快速失败。
+## How it works
 
-设计优先级:**拦死不漏 ≫ 误伤 / 可用性**。
+One **root LaunchDaemon** plus a **menu-bar app** — no NetworkExtension, no kernel extension, no App Store entitlements:
 
-## 如何使用
-
-### 1. 构建
-
-不需要 Xcode,CLI 工具链即可:
-
-```bash
-swift test                  # 全量单测
-./scripts/build-app.sh      # 产出 ad-hoc 签名的 build/Drawbridge.app(含内嵌 daemon)
+```mermaid
+graph TB
+    App["Drawbridge.app (menu bar)"] -->|XPC| Daemon["drawbridge-daemon (root)"]
+    Daemon --> Prober["IntranetProber<br/>(probes intranet-only IP:port)"]
+    Daemon --> Accumulator["IPAccumulator<br/>(resolves listed domains → CIDRs)"]
+    Accumulator --> Routes["RouteController"]
+    Routes --> Tun["raw utun"]
+    Tun --> Engine["TunEngine<br/>(TCP RST / DNS NXDOMAIN)"]
 ```
 
-### 2. 安装 daemon(需要 root)
+The daemon creates a virtual interface with macOS **raw utun/TUN**, routes *only the to-be-blocked* IP prefixes into it, and answers captured packets from a userspace netstack with TCP RST or DNS NXDOMAIN — so off-VPN connections fail fast instead of hanging. State is driven by actively probing intranet-only endpoints:
 
-拦截发生在 root LaunchDaemon 里,App 只是控制面:
+- **On intranet**: Drawbridge removes its routes. No traffic enters the TUN; behavior is identical to not having it installed.
+- **Off intranet**: accumulated block-list prefixes are routed into the TUN and matching connections fail immediately.
+
+Design priority: **fail-closed ≫ false positives / availability**.
+
+## Quick start
+
+### 1. Build
+
+No Xcode needed — the CLI toolchain is enough:
+
+```bash
+swift test                  # full test suite
+./scripts/build-app.sh      # → build/Drawbridge.app (ad-hoc signed, daemon embedded)
+```
+
+### 2. Install the daemon (root)
+
+Interception happens in a root LaunchDaemon; the app is only the control plane:
 
 ```bash
 swift build -c release --product drawbridge-daemon
@@ -40,35 +56,60 @@ sudo bash scripts/install-daemon.sh
 sudo launchctl kickstart -k system/io.drawbridge.daemon
 ```
 
-卸载:`sudo bash scripts/uninstall-daemon.sh`。
+Uninstall with `sudo bash scripts/uninstall-daemon.sh`.
 
-### 3. 运行菜单栏 App
+### 3. Run the menu-bar app
 
 ```bash
 open build/Drawbridge.app
 ```
 
-菜单栏出现锁形图标(🔒 拦截中 / 🔓 放行),点开是原生菜单:
+A lock icon appears in the menu bar (🔒 blocking / 🔓 open) with a native menu:
 
-- **状态行**:在内网/不在内网、已封网段数、captive portal 提示、暂停状态
-- **暂停 10 分钟 / 恢复拦截**:临时放行(如连酒店 Wi-Fi 登录页)
-- **编辑拦截列表 / 探测端点…(⌘,)**:打开设置窗口
-- **退出 Drawbridge(⌘Q)**
+- **Status line**: on/off intranet, number of blocked prefixes, captive-portal hint, pause state
+- **Pause 10 minutes / Resume**: temporary bypass (e.g. hotel Wi-Fi login pages)
+- **Edit block list / probe endpoints… (⌘,)**: opens the settings window
+- **Quit Drawbridge (⌘Q)**
 
-### 4. 配置
+### 4. Configure
 
-设置窗口(System Settings 风格)有两个页签:
+The settings window (System Settings style) has two tabs:
 
-- **配置**:
-  - `需拦截域名 / 网段`:每行一条,支持两种写法——
-    - 域名后缀,如 `internal.example.com`(域名解析出的 IP 前缀按 /24 累积)
-    - 静态 IP/网段,如 `110.242.68.0/24`;裸 IP(`1.2.3.4`)按 /32 精确拦截,不走 DNS
-  - `内网探测端点`:每行一个 `IP:port`,必须是**只有内网可达**的稳定端点,用于判定当前是否在内网
-  - 校验不通过会内联报错并禁用保存;保存(⌘S)后 daemon 立即热应用新配置
-- **拦截日志**:最近被 RST 掉的连接记录
+- **Config**:
+  - *Blocked domains / CIDRs* — one entry per line, two forms:
+    - a domain suffix such as `internal.example.com` (resolved IPs accumulate as /24 prefixes)
+    - a static IP/CIDR such as `110.242.68.0/24`; a bare IP (`1.2.3.4`) blocks exactly /32, no DNS involved
+  - *Intranet probe endpoints* — one `IP:port` per line; must be stable endpoints reachable **only from the intranet**, used to decide whether you're inside
+  - Validation errors are shown inline and disable saving; on save (⌘S) the daemon hot-applies the new config
+- **Block log**: recent connections that were RST'd
 
-也可以直接编辑 `/Library/Application Support/Drawbridge/config.json`(daemon 重启后生效);App 内保存走 XPC,无需重启。历史原因,JSON 里的拦截名单 key 仍叫 `whitelist`。
+You can also edit `/Library/Application Support/Drawbridge/config.json` directly (takes effect after a daemon restart; in-app saves go through XPC and need no restart). For historical reasons the block-list key in the JSON is still named `whitelist`.
 
-## 平台
+## Requirements
 
-macOS 13+。个人自用路径只需要 root/sudo,不需要 App Store、Apple 审核、NetworkExtension entitlement 或 Developer ID。若要用 `SMAppService` 做更好的安装体验,仍需要合适的代码签名。
+macOS 13+. The personal-use path only needs root/sudo — no App Store review, no NetworkExtension entitlement, no Developer ID. If you want `SMAppService` for a nicer install experience, proper code signing is required.
+
+## Limitations
+
+The current enforcement is IP-layer blocking, not a full transparent proxy:
+
+- Shared-IP/CDN targets may over-block other services on the same IP.
+- There's a first-connection window before a newly seen IP is resolved and routed.
+- SNI-precision over TUN and full IPv6 responses are future work — see [docs/DESIGN.md](docs/DESIGN.md).
+
+## Development
+
+```bash
+swift test                          # unit + integration tests (no root)
+sudo bash spike/run-tun-spike.sh    # live GO/NO-GO: can utun capture local traffic?
+sudo bash scripts/finish-tun.sh     # live end-to-end acceptance
+```
+
+- [docs/DESIGN.md](docs/DESIGN.md) — living design doc
+- [docs/adr/](docs/adr/) — why pf `rdr` was abandoned for raw utun
+- [CLAUDE.md](CLAUDE.md) — orientation for AI coding agents
+- [REVIEW.md](REVIEW.md) — what reviewers look for
+
+## License
+
+[MIT](LICENSE)

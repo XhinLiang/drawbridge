@@ -1,0 +1,44 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Release
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test
+        run: swift test
+
+      - name: Build app bundle
+        run: ./scripts/build-app.sh
+
+      - name: Package
+        run: |
+          ditto -c -k --keepParent build/Drawbridge.app "Drawbridge-${GITHUB_REF_NAME}.zip"
+          shasum -a 256 "Drawbridge-${GITHUB_REF_NAME}.zip" > "Drawbridge-${GITHUB_REF_NAME}.zip.sha256"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          body: |
+            Ad-hoc signed build — macOS Gatekeeper will warn on first launch.
+            Prefer building from source (`./scripts/build-app.sh`), or clear the
+            quarantine flag after unzipping:
+
+            ```bash
+            xattr -dr com.apple.quarantine Drawbridge.app
+            ```
+
+            The blocking daemon still needs a root install: see the README.
+          files: |
+            Drawbridge-*.zip
+            Drawbridge-*.zip.sha256

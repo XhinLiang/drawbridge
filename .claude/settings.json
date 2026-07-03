@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(swift build:*)",
+      "Bash(swift test:*)",
+      "Bash(swift package:*)",
+      "Bash(bash scripts/build-app.sh:*)",
+      "Bash(./scripts/build-app.sh:*)",
+      "Bash(codesign --verify:*)"
+    ]
+  }
+}
