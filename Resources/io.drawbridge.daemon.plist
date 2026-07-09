@@ -4,8 +4,10 @@
 <dict>
   <key>Label</key><string>io.drawbridge.daemon</string>
   <key>BundleProgram</key><string>Contents/MacOS/drawbridge-daemon</string>
+  <!-- On-demand: no RunAtLoad, no KeepAlive. launchd starts the daemon lazily
+       when the app connects to this Mach service, and leaves it stopped once
+       the app's session drops (DaemonController exits itself on session end).
+       See docs/superpowers/specs/2026-07-09-app-driven-on-demand-blocking-design.md -->
   <key>MachServices</key><dict><key>io.drawbridge.daemon.xpc</key><true/></dict>
-  <key>KeepAlive</key><true/>
-  <key>RunAtLoad</key><true/>
 </dict>
 </plist>

@@ -30,7 +30,18 @@ daemon 通过 macOS **raw utun/TUN** 创建虚拟网卡,把拦截名单中域名
 - 在内网:移除 Drawbridge 添加的路由,流量不进 TUN,等同未安装。
 - 不在内网:把已累积的拦截名单 IP 前缀路由进 TUN,命中的连接快速失败。
 
-设计优先级:**拦死不漏 ≫ 误伤 / 可用性**。
+一旦布防(见下),设计优先级是:**拦死不漏 ≫ 误伤 / 可用性**。
+
+## 布防模型:菜单栏图标 = 是否在拦截
+
+daemon **不再开机常驻**。它由 launchd **按需拉起**:菜单栏 App 打开时才建 TUN、路由、内网探测,真正开始拦截;App 退出或崩溃时,daemon 立即清理路由、销毁 TUN 并退出,系统里不留任何 root 进程,也完全不拦截。也就是说:
+
+- **打开 App = 已布防**(图标就是真实状态,不再是"装了但没准儿在拦截"的猜测)
+- **关闭 App = 未布防**(裸奔,和没装一样)
+- daemon 中途崩溃、App 还开着时会自动重连并重新布防,无需手动干预
+- 默认情况下**重启电脑后不会自动布防**,需要手动打开一次 App;想要开机自动布防,可以在设置里勾选「登录时自动布防」(默认关闭)
+
+这是刻意的取舍:用"图标所见即所得"换掉了"开机就有保护"。如果你需要持续保护,请打开「登录时自动布防」或养成开机后打开 App 的习惯。
 
 ## 一键安装
 
@@ -38,7 +49,7 @@ daemon 通过 macOS **raw utun/TUN** 创建虚拟网卡,把拦截名单中域名
 curl -fsSL https://raw.githubusercontent.com/XhinLiang/drawbridge/main/scripts/install.sh | sudo bash
 ```
 
-自动下载最新的 universal(Apple Silicon + Intel)release、校验 checksum、把 `Drawbridge.app` 装进 `/Applications`、安装并启动 root 拦截 daemon、打开菜单栏 App。拦截逻辑跑在 LaunchDaemon 里,所以需要 root。担心 `curl | sudo bash`?[`scripts/install.sh`](scripts/install.sh) 很短,可以先审计再执行。
+自动下载最新的 universal(Apple Silicon + Intel)release、校验 checksum、把 `Drawbridge.app` 装进 `/Applications`、注册按需拦截 daemon、打开菜单栏 App。拦截逻辑跑在 LaunchDaemon 里,所以安装需要 root;安装完成后日常使用**不再需要 sudo**。担心 `curl | sudo bash`?[`scripts/install.sh`](scripts/install.sh) 很短,可以先审计再执行。
 
 一键卸载:
 
@@ -57,14 +68,13 @@ swift test                  # 全量单测
 ./scripts/build-app.sh      # 产出 ad-hoc 签名的 build/Drawbridge.app(含内嵌 daemon)
 ```
 
-### 2. 安装 daemon(需要 root)
+### 2. 安装 daemon(需要 root,仅此一次)
 
-拦截发生在 root LaunchDaemon 里,App 只是控制面:
+拦截发生在 root LaunchDaemon 里,App 只是控制面。daemon 按需启动——这一步只是把它注册进 launchd,不会立即运行它:
 
 ```bash
 swift build -c release --product drawbridge-daemon
 sudo bash scripts/install-daemon.sh
-sudo launchctl kickstart -k system/io.drawbridge.daemon
 ```
 
 卸载:`sudo bash scripts/uninstall-daemon.sh`。
@@ -75,18 +85,19 @@ sudo launchctl kickstart -k system/io.drawbridge.daemon
 open build/Drawbridge.app
 ```
 
-菜单栏出现锁形图标(🔒 拦截中 / 🔓 放行),点开是原生菜单:
+打开 App 的瞬间,launchd 按需拉起 daemon 并开始布防(不需要额外的 `sudo`/`launchctl kickstart`)。菜单栏出现锁形图标(🔒 拦截中 / 🔓 放行 / ⚠️ 正在连接或已断开),点开是原生菜单:
 
-- **状态行**:在内网/不在内网、已封网段数、captive portal 提示、暂停状态
+- **状态行**:布防连接状态、在内网/不在内网、已封网段数、captive portal 提示、暂停状态
 - **暂停 10 分钟 / 恢复拦截**:临时放行(如连酒店 Wi-Fi 登录页)
 - **编辑拦截列表 / 探测端点…(⌘,)**:打开设置窗口
-- **退出 Drawbridge(⌘Q)**
+- **退出 Drawbridge(⌘Q)**:立即停止拦截,daemon 清理后退出
 
 ### 4. 配置
 
 设置窗口(System Settings 风格)有两个页签:
 
 - **配置**:
+  - `登录时自动布防`:开启后登录会自动打开 Drawbridge 并布防;默认关闭(见上面「布防模型」)
   - `需拦截域名 / 网段`:每行一条,支持两种写法——
     - 域名后缀,如 `internal.example.com`(域名解析出的 IP 前缀按 /24 累积)
     - 静态 IP/网段,如 `110.242.68.0/24`;裸 IP(`1.2.3.4`)按 /32 精确拦截,不走 DNS

@@ -2,58 +2,135 @@ import Foundation
 import DrawbridgeCore
 import DrawbridgeIPC
 
-/// Thin async wrapper over an NSXPCConnection to the daemon's Mach service.
+/// Owns ONE long-lived NSXPCConnection to the daemon's Mach service for the
+/// app's entire lifetime. This connection's liveness IS the arm/disarm signal
+/// on the daemon side (see XPCService/DaemonController.sessionOpened/Closed):
+/// while it stays open the daemon enforces; closing it (app quit) or losing it
+/// (daemon crash) stops enforcement. Reconnects automatically so a daemon
+/// crash self-heals for as long as the app keeps running.
+@MainActor
 final class XPCClient {
-    private let machServiceName: String
-    init(machServiceName: String) { self.machServiceName = machServiceName }
+    enum SessionState: Equatable { case connecting, connected, disconnected }
 
-    private func proxy() -> (NSXPCConnection, DrawbridgeXPC)? {
-        let c = NSXPCConnection(machServiceName: machServiceName, options: .privileged)
-        c.remoteObjectInterface = NSXPCInterface(with: DrawbridgeXPC.self)
-        c.resume()
-        guard let p = c.remoteObjectProxyWithErrorHandler({ _ in }) as? DrawbridgeXPC else {
-            c.invalidate(); return nil
-        }
-        return (c, p)
+    private let machServiceName: String
+    private var connection: NSXPCConnection?
+    private(set) var sessionState: SessionState = .connecting {
+        didSet { if sessionState != oldValue { onStateChange?(sessionState) } }
+    }
+    var onStateChange: ((SessionState) -> Void)?
+
+    init(machServiceName: String) {
+        self.machServiceName = machServiceName
+        connect()
     }
 
+    private func connect() {
+        sessionState = .connecting
+        let c = NSXPCConnection(machServiceName: machServiceName, options: .privileged)
+        c.remoteObjectInterface = NSXPCInterface(with: DrawbridgeXPC.self)
+        c.invalidationHandler = { [weak self] in Task { @MainActor in self?.handleDrop() } }
+        c.interruptionHandler = { [weak self] in Task { @MainActor in self?.handleDrop() } }
+        c.resume()
+        connection = c
+        sessionState = .connected
+    }
+
+    private func handleDrop() {
+        guard connection != nil else { return }
+        connection?.invalidate()
+        connection = nil
+        sessionState = .disconnected
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            self?.reconnectIfDisconnected()
+        }
+    }
+
+    private func reconnectIfDisconnected() {
+        guard connection == nil else { return }
+        connect()
+    }
+
+    // MARK: - RPCs
+    // All calls share the one session connection; each gets its own proxy
+    // instance (cheap — same underlying connection) so a failed call resumes
+    // only its own continuation instead of racing other in-flight calls.
+
     func status() async -> DaemonStatus? {
-        await withCheckedContinuation { cont in
-            guard let (c, p) = proxy() else { cont.resume(returning: nil); return }
-            p.getStatus { data in
-                cont.resume(returning: try? JSONDecoder().decode(DaemonStatus.self, from: data))
-                c.invalidate()
-            }
+        await call({ p, reply in p.getStatus(reply: reply) }) {
+            try? JSONDecoder().decode(DaemonStatus.self, from: $0)
         }
     }
 
     func getConfig() async -> DrawbridgeConfig? {
-        await withCheckedContinuation { cont in
-            guard let (c, p) = proxy() else { cont.resume(returning: nil); return }
-            p.getConfig { data in
-                cont.resume(returning: try? JSONDecoder().decode(DrawbridgeConfig.self, from: data))
-                c.invalidate()
-            }
+        await call({ p, reply in p.getConfig(reply: reply) }) {
+            try? JSONDecoder().decode(DrawbridgeConfig.self, from: $0)
         }
     }
 
     func setConfig(_ cfg: DrawbridgeConfig) async -> (ok: Bool, message: String) {
-        await withCheckedContinuation { cont in
-            guard let (c, p) = proxy(), let data = try? JSONEncoder().encode(cfg) else {
-                cont.resume(returning: (false, "no connection")); return
+        guard let data = try? JSONEncoder().encode(cfg) else { return (false, "encode failed") }
+        return await withCheckedContinuation { cont in
+            perform(cont, fallback: (false, "no connection")) { p, resumeOnce in
+                p.setConfig(data) { ok, msg in resumeOnce((ok, msg)) }
             }
-            p.setConfig(data) { ok, msg in cont.resume(returning: (ok, msg)); c.invalidate() }
         }
     }
 
-    func pause(seconds: Int) async { await fire { p, done in p.pause(seconds: seconds) { _ in done() } } }
-    func resume() async { await fire { p, done in p.resume { _ in done() } } }
-    func forceRefresh() async { await fire { p, done in p.forceRefresh { _ in done() } } }
-
-    private func fire(_ body: @escaping (DrawbridgeXPC, @escaping () -> Void) -> Void) async {
+    func pause(seconds: Int) async {
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
-            guard let (c, p) = proxy() else { cont.resume(); return }
-            body(p) { cont.resume(); c.invalidate() }
+            perform(cont, fallback: ()) { p, resumeOnce in
+                p.pause(seconds: seconds) { _ in resumeOnce(()) }
+            }
         }
+    }
+
+    func resume() async {
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            perform(cont, fallback: ()) { p, resumeOnce in
+                p.resume { _ in resumeOnce(()) }
+            }
+        }
+    }
+
+    func forceRefresh() async {
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            perform(cont, fallback: ()) { p, resumeOnce in
+                p.forceRefresh { _ in resumeOnce(()) }
+            }
+        }
+    }
+
+    private func call<T>(_ body: @escaping (DrawbridgeXPC, @escaping (Data) -> Void) -> Void,
+                         decode: @escaping (Data) -> T?) async -> T? {
+        await withCheckedContinuation { cont in
+            perform(cont, fallback: nil) { p, resumeOnce in
+                body(p) { data in resumeOnce(decode(data)) }
+            }
+        }
+    }
+
+    /// Gets a fresh proxy on the shared session connection and invokes `body`.
+    /// The proxy's error handler resumes `cont` with `fallback` exactly once if
+    /// the call can't be delivered (e.g. the connection just died); that also
+    /// triggers `handleDrop()` so the session state + reconnect stay accurate.
+    private func perform<T>(_ cont: CheckedContinuation<T, Never>, fallback: T,
+                            _ body: (DrawbridgeXPC, @escaping (T) -> Void) -> Void) {
+        guard let c = connection else { cont.resume(returning: fallback); return }
+        let lock = NSLock()
+        var didResume = false
+        let resumeOnce: (T) -> Void = { value in
+            lock.lock()
+            let first = !didResume
+            didResume = true
+            lock.unlock()
+            guard first else { return }
+            cont.resume(returning: value)
+        }
+        guard let p = c.remoteObjectProxyWithErrorHandler({ [weak self] _ in
+            resumeOnce(fallback)
+            Task { @MainActor in self?.handleDrop() }
+        }) as? DrawbridgeXPC else { resumeOnce(fallback); return }
+        body(p, resumeOnce)
     }
 }

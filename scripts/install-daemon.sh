@@ -40,8 +40,6 @@ cat > "$PLIST" <<EOF
   <key>Label</key><string>io.drawbridge.daemon</string>
   <key>ProgramArguments</key><array><string>$BIN</string></array>
   <key>MachServices</key><dict><key>io.drawbridge.daemon.xpc</key><true/></dict>
-  <key>KeepAlive</key><true/>
-  <key>RunAtLoad</key><true/>
   <key>StandardErrorPath</key><string>/var/log/drawbridge-daemon.log</string>
   <key>StandardOutPath</key><string>/var/log/drawbridge-daemon.log</string>
 </dict>
@@ -49,7 +47,11 @@ cat > "$PLIST" <<EOF
 EOF
 chown root:wheel "$PLIST"; chmod 644 "$PLIST"
 
+# No RunAtLoad/KeepAlive: on-demand. launchd starts the daemon the first time
+# a client connects to the advertised Mach service and it exits again once the
+# app's session drops (DaemonController.sessionClosed → exit).
 launchctl bootout system "$PLIST" 2>/dev/null || true
 launchctl bootstrap system "$PLIST" 2>/dev/null || launchctl load -w "$PLIST"
-echo "installed + loaded. logs: /var/log/drawbridge-daemon.log"
-echo "edit config: $CFGDIR/config.json  (then: sudo launchctl kickstart -k system/io.drawbridge.daemon)"
+echo "registered (on-demand — no RunAtLoad/KeepAlive). logs: /var/log/drawbridge-daemon.log"
+echo "the daemon starts when Drawbridge.app connects and exits again when it quits."
+echo "edit config: $CFGDIR/config.json  (open the app, or: sudo launchctl kickstart -k system/io.drawbridge.daemon)"

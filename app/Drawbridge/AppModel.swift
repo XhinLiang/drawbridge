@@ -8,8 +8,12 @@ final class AppModel: ObservableObject {
     @Published var status: DaemonStatus?
     @Published var config: DrawbridgeConfig?
     @Published var lastError: String?
+    /// Mirrors XPCClient's session connection: this app being open is what
+    /// arms the daemon, so this is the "is Drawbridge actually enforcing"
+    /// signal the UI (menu bar icon, status text) should read.
+    @Published var sessionState: XPCClient.SessionState = .connecting
 
-    private let xpc = XPCClient(machServiceName: "io.drawbridge.daemon.xpc")
+    private let xpc: XPCClient
     private var pollTask: Task<Void, Never>?
     private var lastCaptiveEpisode = false
 
@@ -17,6 +21,14 @@ final class AppModel: ObservableObject {
     /// is not instantiated until the menu first opens, so a .task there would
     /// leave the menu bar icon stale until the first click.
     init() {
+        let client = XPCClient(machServiceName: "io.drawbridge.daemon.xpc")
+        xpc = client
+        client.onStateChange = { [weak self] state in
+            guard let self else { return }
+            self.sessionState = state
+            if state != .connected { self.status = nil }
+        }
+        sessionState = client.sessionState
         startPolling()
         Notifications.requestAuth()
     }

@@ -44,11 +44,19 @@ final class XPCService: NSObject, NSXPCListenerDelegate, DrawbridgeXPC {
 
     func start() { listener.resume() }
 
+    /// Accepting a connection here IS the arm signal: `controller.sessionOpened()`
+    /// starts enforcement (if this is the first live connection), and the
+    /// invalidation/interruption handlers below are the only way the daemon
+    /// learns the app is gone — that's what drives `sessionClosed()` to disarm
+    /// and exit. See DaemonController's lifecycle doc comment.
     func listener(_ listener: NSXPCListener, shouldAcceptNewConnection c: NSXPCConnection) -> Bool {
         guard CodeSigning.client(c, satisfies: clientRequirement) else { return false }
         c.exportedInterface = NSXPCInterface(with: DrawbridgeXPC.self)
         c.exportedObject = self
+        c.invalidationHandler = { [weak controller] in controller?.sessionClosed() }
+        c.interruptionHandler = { [weak controller] in controller?.sessionClosed() }
         c.resume()
+        controller.sessionOpened()
         return true
     }
 
