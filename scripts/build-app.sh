@@ -43,6 +43,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Library/LaunchDaemons" "$APP/Conte
 cp "$BIN_DIR/DrawbridgeApp"              "$APP/Contents/MacOS/DrawbridgeApp"
 cp "$BIN_DIR/drawbridge-daemon"          "$APP/Contents/MacOS/drawbridge-daemon"
 cp app/Drawbridge/Info.plist             "$APP/Contents/Info.plist"
+cp app/Drawbridge/AppIcon.icns           "$APP/Contents/Resources/AppIcon.icns"
 cp Resources/io.drawbridge.daemon.plist  "$APP/Contents/Library/LaunchDaemons/io.drawbridge.daemon.plist"
 
 echo "==> code-sign (ad-hoc; swap '-' for a Developer ID to enable SMAppService)"

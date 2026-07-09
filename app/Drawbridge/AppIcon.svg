@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="176" y1="112" x2="848" y2="912" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2f8588"/>
+      <stop offset="1" stop-color="#185c64"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="64" y="64" width="896" height="896" rx="205" fill="url(#bg)"/>
+
+  <path fill="#eef3f4" fill-rule="evenodd" d="
+    M256 816
+    H768
+    V336
+    H704
+    V248
+    H616
+    V336
+    H556
+    V248
+    H468
+    V336
+    H408
+    V248
+    H320
+    V336
+    H256
+    Z
+
+    M432 816
+    V648
+    C432 600 468 560 512 560
+    C556 560 592 600 592 648
+    V816
+    Z"/>
+</svg>
