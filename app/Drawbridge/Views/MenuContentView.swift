@@ -25,13 +25,20 @@ struct MenuContentView: View {
 
     @ViewBuilder
     private var statusSection: some View {
-        if let s = model.status {
-            Text(s.onIntranet ? "在内网 — 放行" : "不在内网 — 拦截中")
-            Text("已封网段: \(s.blockedCIDRCount)")
-            if s.captivePortal { Label("疑似登录页网络", systemImage: "wifi.exclamationmark") }
-            if s.paused { Label("已暂停", systemImage: "pause.circle") }
-        } else {
-            Text("守护进程未连接")
+        switch model.sessionState {
+        case .connecting:
+            Text("正在布防…")
+        case .disconnected:
+            Text("守护进程已断开，正在重连…")
+        case .connected:
+            if let s = model.status {
+                Text(s.onIntranet ? "在内网 — 放行" : "不在内网 — 拦截中")
+                Text("已封网段: \(s.blockedCIDRCount)")
+                if s.captivePortal { Label("疑似登录页网络", systemImage: "wifi.exclamationmark") }
+                if s.paused { Label("已暂停", systemImage: "pause.circle") }
+            } else {
+                Text("等待守护进程状态…")
+            }
         }
     }
 }

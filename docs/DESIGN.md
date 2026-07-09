@@ -30,12 +30,25 @@ Drawbridge 针对一组白名单域名后缀提供本机侧访问约束:
 - 非白名单流量:不主动路由进 TUN,由系统正常处理。
 
 这些白名单域名可能在公网也能解析或连接。Drawbridge 的目标是策略强制,
-不是 DNS 加速或 VPN 替代品。设计优先级仍然是 **拦死不漏 > 误伤 / 可用性**。
+不是 DNS 加速或 VPN 替代品。一旦布防,设计优先级仍然是 **拦死不漏 > 误伤 / 可用性**。
 
 ## 当前架构
 
 当前实现由一个 root LaunchDaemon 和一个菜单栏 App 组成。root daemon 持有
 TUN、路由、探测和策略状态;App 通过 XPC 读取状态、修改配置、暂停或恢复阻断。
+
+**daemon 按需启动、跟随 App 会话存活**(2026-07-09 起,详见
+`docs/superpowers/specs/2026-07-09-app-driven-on-demand-blocking-design.md`):
+LaunchDaemon plist 不再设置 `RunAtLoad`/`KeepAlive`,launchd 只在 App 建立
+XPC 会话连接时按需拉起 daemon;`DaemonController.startListening()` 仅发布
+XPC 服务,真正的 TUN/路由/探测由 `sessionOpened()`/`sessionClosed()`(由
+`XPCService` 的连接 accept/invalidate 回调驱动)触发的
+`beginEnforcingLocked()`/`endEnforcingLocked()` 负责;会话断开(App 退出或
+崩溃)后 daemon 清理并 `exit(0)`,进程不常驻。**这意味着"布防"与"App 是否
+打开"完全绑定**:App 打开即已布防、图标可信;App 关闭则未布防、无 root 进程
+残留;重启电脑后默认不会自动布防,除非在设置里打开"登录时自动布防"
+(`SMAppService.mainApp` 登录项,默认关闭)。这是有意识地牺牲"开机即保护",
+换取"图标所见即所得"。
 
 ```mermaid
 graph TB

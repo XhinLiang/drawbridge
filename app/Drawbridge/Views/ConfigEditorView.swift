@@ -11,10 +11,14 @@ struct ConfigEditorView: View {
     @State private var probesText = ""
     @State private var errors: [String] = []
     @State private var showSaved = false
+    @State private var autoArmAtLogin = false
+    @State private var loginItemError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 16) {
+                loginItemToggle
+                Divider()
                 field("需拦截域名 / 网段", hint: "每行一条：域名后缀（baidu.com）或 IP/网段（110.242.68.0/24）",
                       text: $whitelistText, height: 96)
                 field("内网探测端点", hint: "每行一个 IP:port，例如 10.0.0.1:80",
@@ -34,9 +38,39 @@ struct ConfigEditorView: View {
             saveBar
         }
         .frame(width: 480)
-        .onAppear(perform: load)
+        .onAppear {
+            load()
+            autoArmAtLogin = ServiceManager.loginItemEnabled
+        }
         .onChange(of: whitelistText) { _ in revalidate() }
         .onChange(of: probesText) { _ in revalidate() }
+    }
+
+    private var loginItemToggle: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("登录时自动布防", isOn: Binding(
+                get: { autoArmAtLogin },
+                set: setAutoArmAtLogin
+            ))
+            Text("开启后登录会自动打开 Drawbridge 并开始拦截；关闭时需要手动打开 App 才会拦截，退出 App 即停止拦截。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            if let loginItemError {
+                Label(loginItemError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    private func setAutoArmAtLogin(_ enabled: Bool) {
+        do {
+            try ServiceManager.setLoginItemEnabled(enabled)
+            autoArmAtLogin = enabled
+            loginItemError = nil
+        } catch {
+            loginItemError = error.localizedDescription
+        }
     }
 
     private func field(_ title: String, hint: String,

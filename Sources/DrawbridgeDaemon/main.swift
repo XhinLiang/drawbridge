@@ -36,5 +36,5 @@ let controller = DaemonController(configURL: configURL,
                                   dnsPort: 53535,
                                   sniPort: 54443,
                                   machServiceName: "io.drawbridge.daemon.xpc")
-controller.start()
+controller.startListening()
 dispatchMain()

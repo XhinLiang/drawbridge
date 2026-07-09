@@ -27,7 +27,18 @@ The daemon creates a virtual interface with macOS **raw utun/TUN**, routes *only
 - **On intranet**: Drawbridge removes its routes. No traffic enters the TUN; behavior is identical to not having it installed.
 - **Off intranet**: accumulated block-list prefixes are routed into the TUN and matching connections fail immediately.
 
-Design priority: **fail-closed ≫ false positives / availability**.
+Once armed (see below), design priority is: **fail-closed ≫ false positives / availability**.
+
+## Arming model: the menu-bar icon *is* whether it's blocking
+
+The daemon is **not always-on** anymore. launchd starts it **on demand**: only while the menu-bar app is open does it build the TUN, routes, and intranet probing and actually enforce. When the app quits or crashes, the daemon immediately tears down routes, destroys the TUN, and exits — no root process left running, and no blocking. In short:
+
+- **App open = armed** (the icon is the real state, not a guess about whether something might be blocking in the background)
+- **App closed = disarmed** (fully open, same as not installed)
+- If the daemon crashes while the app is still open, the app reconnects automatically and re-arms — no manual intervention needed
+- By default, **rebooting does NOT re-arm protection** — you need to open the app once; check "Auto-arm at login" in settings (off by default) if you want that to happen automatically
+
+This is a deliberate trade-off: "the icon is always truthful" in exchange for "protection isn't on by default after a reboot." Turn on auto-arm-at-login, or get in the habit of opening the app after boot, if you want continuous protection.
 
 ## Install (one command)
 
@@ -35,7 +46,7 @@ Design priority: **fail-closed ≫ false positives / availability**.
 curl -fsSL https://raw.githubusercontent.com/XhinLiang/drawbridge/main/scripts/install.sh | sudo bash
 ```
 
-This downloads the latest universal (Apple Silicon + Intel) release, verifies its checksum, installs `Drawbridge.app` into `/Applications`, sets up the root blocking daemon, and opens the menu-bar app. Root is required because enforcement runs as a LaunchDaemon. Prefer to audit before piping to root? [`scripts/install.sh`](scripts/install.sh) is short and self-contained.
+This downloads the latest universal (Apple Silicon + Intel) release, verifies its checksum, installs `Drawbridge.app` into `/Applications`, registers the on-demand blocking daemon, and opens the menu-bar app. Root is required because enforcement runs as a LaunchDaemon — but only for install; day-to-day use never needs `sudo` again. Prefer to audit before piping to root? [`scripts/install.sh`](scripts/install.sh) is short and self-contained.
 
 Uninstall just as easily:
 
@@ -54,14 +65,13 @@ swift test                  # full test suite
 ./scripts/build-app.sh      # → build/Drawbridge.app (ad-hoc signed, daemon embedded)
 ```
 
-### 2. Install the daemon (root)
+### 2. Install the daemon (root, one time)
 
-Interception happens in a root LaunchDaemon; the app is only the control plane:
+Interception happens in a root LaunchDaemon; the app is only the control plane. The daemon starts on demand — this step only registers it with launchd, it doesn't run it yet:
 
 ```bash
 swift build -c release --product drawbridge-daemon
 sudo bash scripts/install-daemon.sh
-sudo launchctl kickstart -k system/io.drawbridge.daemon
 ```
 
 Uninstall with `sudo bash scripts/uninstall-daemon.sh`.
@@ -72,18 +82,19 @@ Uninstall with `sudo bash scripts/uninstall-daemon.sh`.
 open build/Drawbridge.app
 ```
 
-A lock icon appears in the menu bar (🔒 blocking / 🔓 open) with a native menu:
+The moment the app opens, launchd starts the daemon on demand and arming begins — no extra `sudo`/`launchctl kickstart` needed. A lock icon appears in the menu bar (🔒 blocking / 🔓 open / ⚠️ connecting-or-disconnected) with a native menu:
 
-- **Status line**: on/off intranet, number of blocked prefixes, captive-portal hint, pause state
+- **Status line**: session/connection state, on/off intranet, number of blocked prefixes, captive-portal hint, pause state
 - **Pause 10 minutes / Resume**: temporary bypass (e.g. hotel Wi-Fi login pages)
 - **Edit block list / probe endpoints… (⌘,)**: opens the settings window
-- **Quit Drawbridge (⌘Q)**
+- **Quit Drawbridge (⌘Q)**: stops blocking immediately; the daemon cleans up and exits
 
 ### 4. Configure
 
 The settings window (System Settings style) has two tabs:
 
 - **Config**:
+  - *Auto-arm at login* — opens Drawbridge and arms it automatically after login; off by default (see "Arming model" above)
   - *Blocked domains / CIDRs* — one entry per line, two forms:
     - a domain suffix such as `internal.example.com` (resolved IPs accumulate as /24 prefixes)
     - a static IP/CIDR such as `110.242.68.0/24`; a bare IP (`1.2.3.4`) blocks exactly /32, no DNS involved

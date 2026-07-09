@@ -4,8 +4,8 @@
 #   curl -fsSL https://raw.githubusercontent.com/XhinLiang/drawbridge/main/scripts/install.sh | sudo bash
 #
 # Downloads the latest prebuilt release, installs Drawbridge.app to
-# /Applications, installs + starts the root LaunchDaemon embedded in the
-# bundle, and opens the menu-bar app.
+# /Applications, registers the root LaunchDaemon embedded in the bundle
+# (on-demand — it only runs while the app is open), and opens the menu-bar app.
 #
 # This script is self-contained on purpose: it is fetched raw and piped to
 # bash, so it cannot assume a repo checkout. Keep it in sync with
@@ -56,8 +56,6 @@ cat > "$PLIST" <<EOF
   <key>Label</key><string>io.drawbridge.daemon</string>
   <key>ProgramArguments</key><array><string>$BIN</string></array>
   <key>MachServices</key><dict><key>io.drawbridge.daemon.xpc</key><true/></dict>
-  <key>KeepAlive</key><true/>
-  <key>RunAtLoad</key><true/>
   <key>StandardErrorPath</key><string>/var/log/drawbridge-daemon.log</string>
   <key>StandardOutPath</key><string>/var/log/drawbridge-daemon.log</string>
 </dict>
@@ -65,8 +63,11 @@ cat > "$PLIST" <<EOF
 EOF
 chown root:wheel "$PLIST"; chmod 644 "$PLIST"
 
+# No RunAtLoad/KeepAlive/kickstart on purpose: this registers the Mach service
+# with launchd but does not start the daemon. launchd starts it on-demand the
+# first time the app connects, and the daemon exits again once the app quits —
+# so blocking is only active while Drawbridge.app is open.
 launchctl bootstrap system "$PLIST" 2>/dev/null || launchctl load -w "$PLIST"
-launchctl kickstart -k system/io.drawbridge.daemon 2>/dev/null || true
 
 echo "==> open the menu-bar app"
 if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
@@ -77,6 +78,7 @@ fi
 
 echo
 echo "Drawbridge installed."
+echo "  arming    : blocking is active only while Drawbridge.app is open (quit = disarmed)"
 echo "  configure : click the menu-bar lock icon → Edit block list (⌘,)"
 echo "  logs      : /var/log/drawbridge-daemon.log"
 echo "  uninstall : curl -fsSL https://raw.githubusercontent.com/$REPO/main/scripts/uninstall.sh | sudo bash"
